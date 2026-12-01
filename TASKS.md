@@ -6,7 +6,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 - [x] T000 Read all mandatory documents and report a one-page implementation plan; no code changes in this task. (`implementation/M0_PLAN.md`)
 - [x] T001 Inspect available Python, GPU, OS and package tooling; record versions without exposing secrets. (`implementation/ENVIRONMENT_BASELINE.md`)
-- [ ] T002 Initialize a `uv` Python project with an importable `neurogenesis` package and dev dependencies.
+- [x] T002 Initialize a `uv` Python project with an importable `neurogenesis` package and dev dependencies. (`pyproject.toml`, `uv.lock`, `neurogenesis/__init__.py`)
 - [ ] T003 Add config schema, run manifest schema, seed utility and structured logger.
 - [ ] T004 Add a deterministic toy grid-world with documented observation/action/reward interface.
 - [ ] T005 Implement random policy and a simple tabular/linear or rate-network baseline.
