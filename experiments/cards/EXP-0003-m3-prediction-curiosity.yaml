@@ -1,0 +1,104 @@
+id: EXP-0003
+status: complete # executed after preregistration; hypothesis and metrics unchanged
+question: >
+  Under matched 5x5 deterministic GridWorld observations, action space, and
+  100-episode interaction budgets across 5 seeds, how do prediction-error and
+  learning-progress (LP_t) curiosity strategies affect task return, goal
+  completion, held-out next-state prediction error, and local R-STDP updates
+  relative to M2 baselines (random, tabular_q, linear_rate, snn_fixed,
+  snn_stdp, snn_rstdp, snn_surrogate) and exploration controls; and on an
+  unlearnable stochastic-TV distractor control (noise_dim=4, distractor_cell=[0,1]),
+  does learning-progress avoid noise-chasing better than raw prediction-error?
+hypothesis: >
+  1. Next-state predictors trained solely on train transitions generalize to
+     seed-isolated val/test splits (lower held-out MSE than untrained predictors).
+  2. Intrinsic bonuses remain strictly capped (<= intrinsic_max) and logged
+     separately from evaluator environment reward (no cap violations or fake
+     task completions).
+  3. On unlearnable stochastic-TV noise, prediction-error maintains persistently
+     higher mean intrinsic reward than learning-progress once prediction error
+     plateaus, even if intrinsic shaping helps or hurts sparse-reward SNN task
+     return.
+  4. On sparse-reward R-STDP (EXP-0002 showed 0.02 completion with sparse reward),
+     dense prediction/LP intrinsic bonuses will increase weight updates; whether
+     that translates to higher GridWorld return is evaluated empirically and
+     reported honestly.
+mechanism_under_test:
+  - Next-state MLP predictor f_theta(z_t, a_t) trained via Adam MSE on split=train only
+  - Capped prediction-error bonus: r_int = min(r_max, beta * L_t)
+  - Capped windowed learning-progress bonus: LP_t = max(0, EMA(L_old) - EMA(L_new)), r_int = min(r_max, beta * LP_t)
+  - Stochastic-TV unlearnable noise distractor control (noise_dim=4, distractor_cell=[0,1])
+independent_variables:
+  - clean_5x5_conditions:
+      - random
+      - tabular_q
+      - linear_rate
+      - snn_fixed
+      - snn_stdp
+      - snn_rstdp
+      - snn_surrogate
+      - snn_rstdp_random
+      - snn_rstdp_pred_error
+      - snn_rstdp_lp
+      - snn_surrogate_random
+      - snn_surrogate_pred_error
+      - snn_surrogate_lp
+  - noisy_tv_conditions:
+      - snn_surrogate_tv_random
+      - snn_surrogate_tv_reward_only
+      - snn_surrogate_tv_pred_error
+      - snn_surrogate_tv_lp
+controlled_variables:
+  - clean_environment: GridWorld 5x5 (start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]], max_steps=50, noise_dim=0)
+  - noisy_tv_environment: GridWorld 5x5 (same layout, noise_dim=4, distractor_cell=[0,1])
+  - split: train
+  - episodes_per_seed: 100
+  - discount: 0.95
+  - epsilon: 0.1
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - prediction_head: hidden_dim=32, learning_rate=0.005, eval_episodes=10
+  - exploration_params: intrinsic_scale=0.5 (clean) / 1.0 (noisy_tv), intrinsic_max=0.08, lp_window_size=10, lp_ema_alpha=0.2
+  - seeds: [101, 102, 103, 104, 105]
+training_environment: "synthetic GridWorld 5x5 (split=train) and stochastic-TV variant"
+validation_environment: "seed-isolated GridWorld transition rollouts (split=val)"
+test_environment: "seed-isolated GridWorld transition rollouts (split=test) plus seed-101 repeatability check"
+baselines:
+  - random
+  - tabular_q
+  - linear_rate
+  - snn_fixed
+  - snn_stdp
+  - snn_rstdp
+  - snn_surrogate
+primary_metrics:
+  - mean_return
+  - completion_rate
+  - heldout_test_prediction_mse
+secondary_metrics:
+  - heldout_val_prediction_mse
+  - last20_mean_return
+  - last20_completion_rate
+  - mean_intrinsic_reward
+  - distractor_visit_rate
+  - state_coverage
+  - intrinsic_cap_violations
+  - wall_clock_sec
+compute_budget: "CPU-only, 5 seeds x (13 clean + 4 noisy_tv) conditions x 100 episodes (max 50 steps/episode)"
+seeds: [101, 102, 103, 104, 105]
+run_count: 85
+exclusion_rules:
+  - Exclude only runs that crash or produce NaN/Inf weights or metrics; report excluded/unstable runs verbatim.
+analysis_plan: >
+  Report per-condition mean, std, min, and max across the 5 paired seeds for
+  clean 5x5 GridWorld and stochastic-TV distractor controls; preserve per-seed
+  metrics; report held-out val/test prediction MSE, state coverage, intrinsic
+  reward statistics, distractor visit rates, and identical seed-101 repeatability
+  checks honestly, including negative results.
+expected_failure_modes:
+  - Prediction-error bonus may chase the stochastic-TV distractor or keep intrinsic reward high without reaching the goal
+  - Intrinsic bonus on snn_rstdp may still fail to solve sparse 5x5 GridWorld without episodic replay (M4)
+  - Extrinsic shaping conflict may slightly lower or slow final snn_surrogate convergence on clean 5x5
+source_ids:
+  - snntorch
+  - pytorch-install
+owner_approval: "approved-for-m3-prediction-curiosity"

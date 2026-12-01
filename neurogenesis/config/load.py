@@ -44,6 +44,10 @@ def load_config(path: str | Path) -> ExperimentConfig:
         if not isinstance(obs_raw, list):
             raise ValueError("environment.obstacles must be a list of [x, y] pairs.")
         env_kwargs["obstacles"] = tuple(_as_coord(o, "environment.obstacle") for o in obs_raw)
+    if "distractor_cell" in env_kwargs and env_kwargs["distractor_cell"] is not None:
+        env_kwargs["distractor_cell"] = _as_coord(
+            env_kwargs["distractor_cell"], "environment.distractor_cell"
+        )
 
     learner_raw = raw.get("learner", {})
     if not isinstance(learner_raw, dict):

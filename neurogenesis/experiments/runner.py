@@ -48,6 +48,7 @@ class RunSummary:
     mean_intrinsic_reward: float = 0.0
     total_intrinsic_reward: float = 0.0
     state_coverage: float = 0.0
+    distractor_visit_rate: float = 0.0
 
 
 def collect_split_transitions(
@@ -163,6 +164,11 @@ def run_experiment(
     transition_hasher = hashlib.sha256()
     visited_coords: set[tuple[int, int]] = set()
     total_intrinsic_reward = 0.0
+    distractor_visits = 0
+    intrinsic_cap_violations = 0
+    intrinsic_cap = (
+        config.learner.exploration.intrinsic_max if config.learner.exploration is not None else 0.0
+    )
 
     try:
         with StructuredLogger(artifact_dir / "logs" / "events.jsonl") as logger:
@@ -188,6 +194,8 @@ def run_experiment(
                     action = learner.act(obs)
                     step = env.step(action)
                     visited_coords.add(env.position)
+                    if step.info.get("at_distractor"):
+                        distractor_visits += 1
                     td_err = (
                         learner.observe(
                             obs,
@@ -200,7 +208,10 @@ def run_experiment(
                         else 0.0
                     )
                     if allow_learning:
-                        ep_intrinsic += float(getattr(learner, "last_intrinsic_reward", 0.0))
+                        step_int = float(getattr(learner, "last_intrinsic_reward", 0.0))
+                        if step_int < -1e-9 or step_int > intrinsic_cap + 1e-9:
+                            intrinsic_cap_violations += 1
+                        ep_intrinsic += step_int
                     if diag_recorder is not None:
                         diag_recorder.record_step()
                     transition_payload = json.dumps(
@@ -247,6 +258,19 @@ def run_experiment(
             mean_steps = sum(r["steps"] for r in episode_rows) / len(episode_rows)
             total_steps = sum(r["steps"] for r in episode_rows)
             mean_intrinsic_reward = total_intrinsic_reward / total_steps if total_steps > 0 else 0.0
+            distractor_visit_rate = distractor_visits / total_steps if total_steps > 0 else 0.0
+            noise_seeking_diagnostics = {
+                "noise_dim": config.environment.noise_dim,
+                "distractor_cell": list(config.environment.distractor_cell)
+                if config.environment.distractor_cell is not None
+                else None,
+                "distractor_visits": distractor_visits,
+                "distractor_visit_rate": round(distractor_visit_rate, 6),
+                "intrinsic_cap_violations": intrinsic_cap_violations,
+                "intrinsic_without_progress": (
+                    total_intrinsic_reward > 0.0 and completion_rate == 0.0
+                ),
+            }
             reachable_cells = config.environment.width * config.environment.height - len(
                 config.environment.obstacles
             )
@@ -295,6 +319,8 @@ def run_experiment(
                 "total_intrinsic_reward": round(total_intrinsic_reward, 6),
                 "unique_states_visited": len(visited_coords),
                 "state_coverage": round(state_coverage, 6),
+                "distractor_visit_rate": round(distractor_visit_rate, 6),
+                "noise_seeking_diagnostics": noise_seeking_diagnostics,
                 "transition_digest": transition_digest,
                 **heldout_metrics,
             }
@@ -350,4 +376,5 @@ def run_experiment(
         mean_intrinsic_reward=round(mean_intrinsic_reward, 6),
         total_intrinsic_reward=round(total_intrinsic_reward, 6),
         state_coverage=round(state_coverage, 6),
+        distractor_visit_rate=round(distractor_visit_rate, 6),
     )

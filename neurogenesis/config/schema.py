@@ -164,6 +164,8 @@ class EnvironmentConfig:
     obstacles: tuple[tuple[int, int], ...] = ((1, 1), (2, 2), (3, 1))
     step_penalty: float = -0.02
     goal_reward: float = 1.0
+    noise_dim: int = 0  # unlearnable U(0, 1) noise channels appended to observation
+    distractor_cell: tuple[int, int] | None = None  # optional stochastic-TV coordinate
 
     def __post_init__(self) -> None:
         if self.name != "gridworld":
@@ -172,6 +174,8 @@ class EnvironmentConfig:
             raise ValueError("Grid dimensions must be at least 2x2.")
         if self.max_steps < 1:
             raise ValueError("max_steps must be >= 1.")
+        if self.noise_dim < 0:
+            raise ValueError("noise_dim must be >= 0.")
         for label, coord in (("start", self.start), ("goal", self.goal)):
             x, y = coord
             if not (0 <= x < self.width and 0 <= y < self.height):
@@ -184,6 +188,14 @@ class EnvironmentConfig:
                 raise ValueError(f"Obstacle {obs} is outside grid bounds.")
             if obs == self.start or obs == self.goal:
                 raise ValueError(f"Obstacle {obs} cannot overlap start or goal.")
+        if self.distractor_cell is not None:
+            dx, dy = self.distractor_cell
+            if not (0 <= dx < self.width and 0 <= dy < self.height):
+                raise ValueError(f"distractor_cell {self.distractor_cell} is outside grid bounds.")
+            if self.distractor_cell in self.obstacles:
+                raise ValueError("distractor_cell cannot overlap an obstacle.")
+            if self.distractor_cell in (self.start, self.goal):
+                raise ValueError("distractor_cell cannot overlap start or goal.")
 
 
 @dataclass(frozen=True)
@@ -273,6 +285,8 @@ class ExperimentConfig:
         data["environment"]["start"] = list(self.environment.start)
         data["environment"]["goal"] = list(self.environment.goal)
         data["environment"]["obstacles"] = [list(obs) for obs in self.environment.obstacles]
+        if self.environment.distractor_cell is not None:
+            data["environment"]["distractor_cell"] = list(self.environment.distractor_cell)
         return data
 
     def config_hash(self) -> str:

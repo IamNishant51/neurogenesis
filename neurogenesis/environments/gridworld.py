@@ -58,7 +58,7 @@ class GridWorld:
 
     @property
     def observation_dim(self) -> int:
-        return 6
+        return 6 + self.config.noise_dim
 
     @property
     def position(self) -> tuple[int, int]:
@@ -77,7 +77,13 @@ class GridWorld:
         blocked = tuple(
             1.0 if self._is_blocked(x + dx, y + dy) else 0.0 for dx, dy in ACTION_DELTAS
         )
-        return (x_norm, y_norm, *blocked)
+        if self.config.noise_dim == 0:
+            return (x_norm, y_norm, *blocked)
+        if self.config.distractor_cell is None or self._pos == self.config.distractor_cell:
+            noise = tuple(self._rng.random() for _ in range(self.config.noise_dim))
+        else:
+            noise = (0.0,) * self.config.noise_dim
+        return (x_norm, y_norm, *blocked, *noise)
 
     def reset(self, seed: int | None = None) -> Observation:
         """Reset agent to start position and optionally reseed environment RNG."""
@@ -115,5 +121,9 @@ class GridWorld:
             reward=reward,
             terminated=terminated,
             truncated=truncated,
-            info={"steps": self._steps, "split": self.split},
+            info={
+                "steps": self._steps,
+                "split": self.split,
+                "at_distractor": self._pos == self.config.distractor_cell,
+            },
         )
