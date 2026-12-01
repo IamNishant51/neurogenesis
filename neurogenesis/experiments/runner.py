@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import random
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from neurogenesis.config.schema import ExperimentConfig
+from neurogenesis.config.schema import EnvironmentConfig, ExperimentConfig, SplitName
 from neurogenesis.environments.gridworld import GridWorld
 from neurogenesis.experiments.diagnostics import SNNDiagnosticsRecorder
 from neurogenesis.experiments.manifest import (
@@ -20,8 +21,9 @@ from neurogenesis.experiments.manifest import (
     build_run_manifest,
     file_sha256,
 )
-from neurogenesis.experiments.seeds import set_global_seeds
+from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
 from neurogenesis.learners.baselines import build_learner
+from neurogenesis.learners.prediction import NextStatePredictor, Transition
 from neurogenesis.learners.snn import SNNQLearner
 
 
@@ -41,6 +43,57 @@ class RunSummary:
     mean_steps: float
     transition_digest: str
     spike_train_digest: str | None = None
+    heldout_val_prediction_mse: float | None = None
+    heldout_test_prediction_mse: float | None = None
+    mean_intrinsic_reward: float = 0.0
+    total_intrinsic_reward: float = 0.0
+    state_coverage: float = 0.0
+    distractor_visit_rate: float = 0.0
+
+
+def collect_split_transitions(
+    env_config: EnvironmentConfig,
+    base_seed: int,
+    split: SplitName,
+    episodes: int,
+) -> list[Transition]:
+    """Collect seed-isolated exploratory transitions for a single split namespace."""
+    if split not in ("train", "val", "test"):
+        raise ValueError(f"Unsupported split: {split!r}")
+    if episodes < 1:
+        raise ValueError("episodes must be >= 1.")
+    env_seed = derive_seed(base_seed, split, "prediction_env")
+    policy_seed = derive_seed(base_seed, split, "prediction_policy")
+    env = GridWorld(env_config, split=split, seed=env_seed)
+    rng = random.Random(policy_seed)
+    transitions: list[Transition] = []
+    for _ in range(episodes):
+        obs = env.reset()
+        while True:
+            action = rng.randrange(env.action_count)
+            step = env.step(action)
+            transitions.append((obs, action, step.observation))
+            obs = step.observation
+            if step.terminated or step.truncated:
+                break
+    return transitions
+
+
+def evaluate_heldout_prediction(
+    predictor: NextStatePredictor,
+    env_config: EnvironmentConfig,
+    base_seed: int,
+    *,
+    eval_episodes: int | None = None,
+) -> dict[str, float]:
+    """Evaluate predictor MSE strictly on seed-isolated held-out val and test splits."""
+    episodes = eval_episodes if eval_episodes is not None else predictor.config.eval_episodes
+    val_transitions = collect_split_transitions(env_config, base_seed, "val", episodes)
+    test_transitions = collect_split_transitions(env_config, base_seed, "test", episodes)
+    return {
+        "heldout_val_prediction_mse": round(predictor.evaluate_transitions(val_transitions), 6),
+        "heldout_test_prediction_mse": round(predictor.evaluate_transitions(test_transitions), 6),
+    }
 
 
 def _write_checksums(artifact_dir: Path) -> Path:
@@ -109,6 +162,13 @@ def run_experiment(
 
     episode_rows: list[dict[str, Any]] = []
     transition_hasher = hashlib.sha256()
+    visited_coords: set[tuple[int, int]] = set()
+    total_intrinsic_reward = 0.0
+    distractor_visits = 0
+    intrinsic_cap_violations = 0
+    intrinsic_cap = (
+        config.learner.exploration.intrinsic_max if config.learner.exploration is not None else 0.0
+    )
 
     try:
         with StructuredLogger(artifact_dir / "logs" / "events.jsonl") as logger:
@@ -122,8 +182,10 @@ def run_experiment(
             )
             for ep in range(config.episodes):
                 obs = env.reset()
+                visited_coords.add(env.position)
                 learner.reset_episode()
                 ep_return = 0.0
+                ep_intrinsic = 0.0
                 ep_steps = 0
                 td_sum = 0.0
                 reached_goal = False
@@ -131,6 +193,9 @@ def run_experiment(
                 while True:
                     action = learner.act(obs)
                     step = env.step(action)
+                    visited_coords.add(env.position)
+                    if step.info.get("at_distractor"):
+                        distractor_visits += 1
                     td_err = (
                         learner.observe(
                             obs,
@@ -142,6 +207,11 @@ def run_experiment(
                         if allow_learning
                         else 0.0
                     )
+                    if allow_learning:
+                        step_int = float(getattr(learner, "last_intrinsic_reward", 0.0))
+                        if step_int < -1e-9 or step_int > intrinsic_cap + 1e-9:
+                            intrinsic_cap_violations += 1
+                        ep_intrinsic += step_int
                     if diag_recorder is not None:
                         diag_recorder.record_step()
                     transition_payload = json.dumps(
@@ -168,11 +238,13 @@ def run_experiment(
                     if step.terminated or step.truncated:
                         break
 
+                total_intrinsic_reward += ep_intrinsic
                 mean_td = td_sum / ep_steps if ep_steps > 0 else 0.0
                 row: dict[str, Any] = {
                     "episode": ep,
                     "steps": ep_steps,
                     "total_return": round(ep_return, 6),
+                    "intrinsic_return": round(ep_intrinsic, 6),
                     "reached_goal": int(reached_goal),
                     "mean_td_error": round(mean_td, 6),
                 }
@@ -185,6 +257,31 @@ def run_experiment(
             completion_rate = sum(r["reached_goal"] for r in episode_rows) / len(episode_rows)
             mean_steps = sum(r["steps"] for r in episode_rows) / len(episode_rows)
             total_steps = sum(r["steps"] for r in episode_rows)
+            mean_intrinsic_reward = total_intrinsic_reward / total_steps if total_steps > 0 else 0.0
+            distractor_visit_rate = distractor_visits / total_steps if total_steps > 0 else 0.0
+            noise_seeking_diagnostics = {
+                "noise_dim": config.environment.noise_dim,
+                "distractor_cell": list(config.environment.distractor_cell)
+                if config.environment.distractor_cell is not None
+                else None,
+                "distractor_visits": distractor_visits,
+                "distractor_visit_rate": round(distractor_visit_rate, 6),
+                "intrinsic_cap_violations": intrinsic_cap_violations,
+                "intrinsic_without_progress": (
+                    total_intrinsic_reward > 0.0 and completion_rate == 0.0
+                ),
+            }
+            reachable_cells = config.environment.width * config.environment.height - len(
+                config.environment.obstacles
+            )
+            state_coverage = len(visited_coords) / reachable_cells if reachable_cells > 0 else 0.0
+            exploration_strategy = str(
+                getattr(
+                    learner,
+                    "exploration_strategy",
+                    "random" if config.learner.kind == "random" else "reward_only",
+                )
+            )
             transition_digest = transition_hasher.hexdigest()
             spike_train_digest = (
                 diag_recorder.write_artifacts(
@@ -199,18 +296,33 @@ def run_experiment(
                 else None
             )
 
+            predictor = getattr(learner, "predictor", None)
+            heldout_metrics = (
+                evaluate_heldout_prediction(predictor, config.environment, config.seed)
+                if isinstance(predictor, NextStatePredictor)
+                else {}
+            )
+
             metrics: dict[str, Any] = {
                 "experiment_id": config.experiment_id,
                 "run_id": resolved_run_id,
                 "seed": config.seed,
                 "split": config.split,
                 "learner": config.learner.kind,
+                "exploration_strategy": exploration_strategy,
                 "episodes": config.episodes,
                 "total_steps": total_steps,
                 "mean_return": round(mean_return, 6),
                 "completion_rate": round(completion_rate, 6),
                 "mean_steps": round(mean_steps, 6),
+                "mean_intrinsic_reward": round(mean_intrinsic_reward, 6),
+                "total_intrinsic_reward": round(total_intrinsic_reward, 6),
+                "unique_states_visited": len(visited_coords),
+                "state_coverage": round(state_coverage, 6),
+                "distractor_visit_rate": round(distractor_visit_rate, 6),
+                "noise_seeking_diagnostics": noise_seeking_diagnostics,
                 "transition_digest": transition_digest,
+                **heldout_metrics,
             }
             if spike_train_digest is not None:
                 metrics["spike_train_digest"] = spike_train_digest
@@ -228,6 +340,7 @@ def run_experiment(
                         "episode",
                         "steps",
                         "total_return",
+                        "intrinsic_return",
                         "reached_goal",
                         "mean_td_error",
                     ],
@@ -258,4 +371,10 @@ def run_experiment(
         mean_steps=round(mean_steps, 6),
         transition_digest=transition_digest,
         spike_train_digest=spike_train_digest,
+        heldout_val_prediction_mse=heldout_metrics.get("heldout_val_prediction_mse"),
+        heldout_test_prediction_mse=heldout_metrics.get("heldout_test_prediction_mse"),
+        mean_intrinsic_reward=round(mean_intrinsic_reward, 6),
+        total_intrinsic_reward=round(total_intrinsic_reward, 6),
+        state_coverage=round(state_coverage, 6),
+        distractor_visit_rate=round(distractor_visit_rate, 6),
     )

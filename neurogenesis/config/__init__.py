@@ -4,8 +4,11 @@ from neurogenesis.config.load import load_config
 from neurogenesis.config.schema import (
     EnvironmentConfig,
     ExperimentConfig,
+    ExplorationConfig,
+    ExplorationKind,
     LearnerConfig,
     PlasticityConfig,
+    PredictionConfig,
     SNNConfig,
     SplitName,
 )
@@ -13,8 +16,11 @@ from neurogenesis.config.schema import (
 __all__ = [
     "EnvironmentConfig",
     "ExperimentConfig",
+    "ExplorationConfig",
+    "ExplorationKind",
     "LearnerConfig",
     "PlasticityConfig",
+    "PredictionConfig",
     "SNNConfig",
     "SplitName",
     "load_config",

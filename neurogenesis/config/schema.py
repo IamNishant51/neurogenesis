@@ -19,6 +19,52 @@ LearnerKind = Literal[
 ]
 PlasticityRule = Literal["fixed", "stdp", "rstdp"]
 ModulatorMode = Literal["rpe", "reward"]
+ExplorationKind = Literal["random", "reward_only", "prediction_error", "learning_progress"]
+
+
+@dataclass(frozen=True)
+class ExplorationConfig:
+    """Typed exploration and intrinsic-reward configuration."""
+
+    strategy: ExplorationKind = "reward_only"
+    intrinsic_scale: float = 0.2  # beta weighting on prediction / LP signal
+    intrinsic_max: float = 0.1  # hard cap r_max on per-step intrinsic reward
+    lp_window_size: int = 10  # steps W in each non-overlapping learning-progress window
+    lp_ema_alpha: float = 0.2  # dimensionless EMA decay factor alpha in (0, 1]
+
+    def __post_init__(self) -> None:
+        if self.strategy not in (
+            "random",
+            "reward_only",
+            "prediction_error",
+            "learning_progress",
+        ):
+            raise ValueError(f"Unsupported exploration strategy: {self.strategy!r}")
+        if self.intrinsic_scale < 0.0:
+            raise ValueError("intrinsic_scale must be >= 0.")
+        if self.intrinsic_max < 0.0:
+            raise ValueError("intrinsic_max must be >= 0.")
+        if self.lp_window_size < 2:
+            raise ValueError("lp_window_size must be >= 2.")
+        if not (0.0 < self.lp_ema_alpha <= 1.0):
+            raise ValueError("lp_ema_alpha must be in (0, 1].")
+
+
+@dataclass(frozen=True)
+class PredictionConfig:
+    """Typed configuration for next-state predictor head and held-out evaluation."""
+
+    hidden_dim: int = 32  # hidden MLP units in f_theta(z_t, a_t)
+    learning_rate: float = 0.005  # Adam step size for MSE prediction objective
+    eval_episodes: int = 10  # held-out val/test rollout episodes per evaluation
+
+    def __post_init__(self) -> None:
+        if self.hidden_dim < 1:
+            raise ValueError("hidden_dim must be >= 1.")
+        if self.learning_rate <= 0.0:
+            raise ValueError("learning_rate must be > 0.")
+        if self.eval_episodes < 1:
+            raise ValueError("eval_episodes must be >= 1.")
 
 
 @dataclass(frozen=True)
@@ -118,6 +164,8 @@ class EnvironmentConfig:
     obstacles: tuple[tuple[int, int], ...] = ((1, 1), (2, 2), (3, 1))
     step_penalty: float = -0.02
     goal_reward: float = 1.0
+    noise_dim: int = 0  # unlearnable U(0, 1) noise channels appended to observation
+    distractor_cell: tuple[int, int] | None = None  # optional stochastic-TV coordinate
 
     def __post_init__(self) -> None:
         if self.name != "gridworld":
@@ -126,6 +174,8 @@ class EnvironmentConfig:
             raise ValueError("Grid dimensions must be at least 2x2.")
         if self.max_steps < 1:
             raise ValueError("max_steps must be >= 1.")
+        if self.noise_dim < 0:
+            raise ValueError("noise_dim must be >= 0.")
         for label, coord in (("start", self.start), ("goal", self.goal)):
             x, y = coord
             if not (0 <= x < self.width and 0 <= y < self.height):
@@ -138,6 +188,14 @@ class EnvironmentConfig:
                 raise ValueError(f"Obstacle {obs} is outside grid bounds.")
             if obs == self.start or obs == self.goal:
                 raise ValueError(f"Obstacle {obs} cannot overlap start or goal.")
+        if self.distractor_cell is not None:
+            dx, dy = self.distractor_cell
+            if not (0 <= dx < self.width and 0 <= dy < self.height):
+                raise ValueError(f"distractor_cell {self.distractor_cell} is outside grid bounds.")
+            if self.distractor_cell in self.obstacles:
+                raise ValueError("distractor_cell cannot overlap an obstacle.")
+            if self.distractor_cell in (self.start, self.goal):
+                raise ValueError("distractor_cell cannot overlap start or goal.")
 
 
 @dataclass(frozen=True)
@@ -150,6 +208,8 @@ class LearnerConfig:
     epsilon: float = 0.1
     snn: SNNConfig | None = None
     plasticity: PlasticityConfig | None = None
+    prediction: PredictionConfig | None = None
+    exploration: ExplorationConfig | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in (
@@ -225,6 +285,8 @@ class ExperimentConfig:
         data["environment"]["start"] = list(self.environment.start)
         data["environment"]["goal"] = list(self.environment.goal)
         data["environment"]["obstacles"] = [list(obs) for obs in self.environment.obstacles]
+        if self.environment.distractor_cell is not None:
+            data["environment"]["distractor_cell"] = list(self.environment.distractor_cell)
         return data
 
     def config_hash(self) -> str:

@@ -10,8 +10,10 @@ import yaml
 from neurogenesis.config.schema import (
     EnvironmentConfig,
     ExperimentConfig,
+    ExplorationConfig,
     LearnerConfig,
     PlasticityConfig,
+    PredictionConfig,
     SNNConfig,
 )
 
@@ -42,6 +44,10 @@ def load_config(path: str | Path) -> ExperimentConfig:
         if not isinstance(obs_raw, list):
             raise ValueError("environment.obstacles must be a list of [x, y] pairs.")
         env_kwargs["obstacles"] = tuple(_as_coord(o, "environment.obstacle") for o in obs_raw)
+    if "distractor_cell" in env_kwargs and env_kwargs["distractor_cell"] is not None:
+        env_kwargs["distractor_cell"] = _as_coord(
+            env_kwargs["distractor_cell"], "environment.distractor_cell"
+        )
 
     learner_raw = raw.get("learner", {})
     if not isinstance(learner_raw, dict):
@@ -55,6 +61,14 @@ def load_config(path: str | Path) -> ExperimentConfig:
         if not isinstance(learner_kwargs["plasticity"], dict):
             raise ValueError("learner.plasticity section must be a mapping.")
         learner_kwargs["plasticity"] = PlasticityConfig(**learner_kwargs["plasticity"])
+    if "prediction" in learner_kwargs and learner_kwargs["prediction"] is not None:
+        if not isinstance(learner_kwargs["prediction"], dict):
+            raise ValueError("learner.prediction section must be a mapping.")
+        learner_kwargs["prediction"] = PredictionConfig(**learner_kwargs["prediction"])
+    if "exploration" in learner_kwargs and learner_kwargs["exploration"] is not None:
+        if not isinstance(learner_kwargs["exploration"], dict):
+            raise ValueError("learner.exploration section must be a mapping.")
+        learner_kwargs["exploration"] = ExplorationConfig(**learner_kwargs["exploration"])
 
     return ExperimentConfig(
         schema_version=int(raw.get("schema_version", 1)),

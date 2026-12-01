@@ -7,6 +7,7 @@ import random
 from typing import Protocol
 
 from neurogenesis.config.schema import LearnerConfig, PlasticityConfig, PlasticityRule
+from neurogenesis.learners.exploration import epsilon_greedy
 from neurogenesis.learners.snn import SNNQLearner
 
 Observation = tuple[float, ...]
@@ -32,12 +33,7 @@ class Policy(Protocol):
         """Update learner state from a single transition and return scalar TD error."""
 
 
-def _epsilon_greedy(q_values: list[float], epsilon: float, rng: random.Random) -> int:
-    if rng.random() < epsilon:
-        return rng.randrange(len(q_values))
-    best_val = max(q_values)
-    best_actions = [idx for idx, val in enumerate(q_values) if val == best_val]
-    return rng.choice(best_actions)
+_epsilon_greedy = epsilon_greedy
 
 
 class RandomPolicy:
@@ -229,6 +225,8 @@ def build_learner(
             action_count=action_count,
             snn_config=config.snn,
             plasticity_config=config.plasticity,
+            prediction_config=config.prediction,
+            exploration_config=config.exploration,
             learning_rate=config.learning_rate,
             discount=config.discount,
             epsilon=config.epsilon,
@@ -243,6 +241,8 @@ def build_learner(
             action_count=action_count,
             snn_config=config.snn,
             plasticity_config=plasticity,
+            prediction_config=config.prediction,
+            exploration_config=config.exploration,
             learning_rate=config.learning_rate,
             discount=config.discount,
             epsilon=config.epsilon,

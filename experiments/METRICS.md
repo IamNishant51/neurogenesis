@@ -41,9 +41,19 @@ These are descriptive metrics, not proof of biological similarity. If comparing 
 
 - unique states/tasks visited;
 - coverage of environment state space;
-- learning progress (defined as change in held-out predictive/task error across windows);
+- learning progress (defined below across non-overlapping windows);
 - reward and intrinsic-reward decomposition;
 - repeated/noisy-state exploitation diagnostics.
+
+### Learning-progress (`LP_t`) metric specification
+
+Let $L_t = \frac{1}{D}\|x_{t+1} - f_\theta(z_t, a_t)\|^2$ denote the **pre-update next-state prediction MSE** recorded at step $t$ before updating $f_\theta$ (units: dimensionless squared normalized observation error, $[\text{obs}^2]$). Fix window length $W \ge 2$ steps (default $W = 10$) and smoothing rate $\alpha \in (0, 1]$ (default $\alpha = 0.2$). For any window $(u_1, \dots, u_W)$, define its exponential moving average by $m_1 = u_1$ and $m_k = \alpha u_k + (1 - \alpha) m_{k-1}$ for $k = 2, \dots, W$, returning $\operatorname{EMA}_\alpha(u) = m_W$ (units: $[\text{obs}^2]$).
+
+Over the two latest **non-overlapping** contiguous windows $\mathcal{W}_{\text{old}}(t) = (L_{t-2W+1}, \dots, L_{t-W})$ and $\mathcal{W}_{\text{new}}(t) = (L_{t-W+1}, \dots, L_t)$:
+
+$$LP_t = \begin{cases} 0.0, & t < 2W, \\ \max\!\big(0.0,\; \operatorname{EMA}_\alpha(\mathcal{W}_{\text{old}}(t)) - \operatorname{EMA}_\alpha(\mathcal{W}_{\text{new}}(t))\big), & t \ge 2W, \end{cases}$$
+
+with units of MSE reduction ($\Delta[\text{obs}^2]$ across $W$ steps). The corresponding capped intrinsic reward is $r^{\text{int}}_t = \min(r_{\max}, \beta \cdot LP_t)$ (units: dimensionless scalar reward, capped at $r_{\max}$), logged separately from environment reward $r^{\text{ext}}_t$. Under stationary unlearnable noise, $L_t$ fluctuates around a constant variance $\sigma^2$, so expected improvement vanishes ($LP_t \to 0$) even when raw prediction error $L_t$ stays large. For offline evaluation across checkpointed phases $k-1 \to k$, report held-out learning progress $\Delta \operatorname{MSE}^{\text{heldout}}_k = \max(0, \operatorname{MSE}^{\text{heldout}}_{k-1} - \operatorname{MSE}^{\text{heldout}}_k)$ strictly on seed-isolated `val`/`test` transitions.
 
 ## Transfer and composition
 
