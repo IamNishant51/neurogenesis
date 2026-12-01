@@ -1,0 +1,238 @@
+"""Deterministic experiment runner and artifact bundle writer for M0."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from neurogenesis.config.schema import ExperimentConfig
+from neurogenesis.environments.gridworld import GridWorld
+from neurogenesis.experiments.manifest import (
+    StructuredLogger,
+    build_run_manifest,
+    file_sha256,
+)
+from neurogenesis.experiments.seeds import set_global_seeds
+from neurogenesis.learners.baselines import build_learner
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    """Summary returned by a completed experiment run."""
+
+    run_id: str
+    experiment_id: str
+    artifact_dir: Path
+    config_hash: str
+    seed: int
+    git_commit: str
+    episodes: int
+    mean_return: float
+    completion_rate: float
+    mean_steps: float
+    transition_digest: str
+
+
+def _write_checksums(artifact_dir: Path) -> Path:
+    checksums_path = artifact_dir / "checksums.sha256"
+    lines: list[str] = []
+    for file_path in sorted(artifact_dir.rglob("*")):
+        if not file_path.is_file() or file_path == checksums_path:
+            continue
+        rel = file_path.relative_to(artifact_dir).as_posix()
+        lines.append(f"{file_sha256(file_path)}  {rel}")
+    checksums_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return checksums_path
+
+
+def run_experiment(
+    config: ExperimentConfig,
+    *,
+    run_id: str | None = None,
+    repo_root: Path | None = None,
+) -> RunSummary:
+    """Execute a deterministic synthetic run and write the M0 artifact bundle."""
+    resolved_run_id = run_id or datetime.now(UTC).strftime("run-%Y%m%dT%H%M%SZ")
+    artifact_dir = Path(config.output_dir) / config.experiment_id / resolved_run_id
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+
+    seeds = set_global_seeds(config.seed, config.split)
+    manifest = build_run_manifest(
+        run_id=resolved_run_id,
+        experiment_id=config.experiment_id,
+        split=config.split,
+        config_hash=config.config_hash(),
+        seeds=seeds,
+        repo_root=repo_root,
+    )
+
+    (artifact_dir / "resolved_config.yaml").write_text(
+        yaml.safe_dump(config.to_dict(), sort_keys=False),
+        encoding="utf-8",
+        newline="\n",
+    )
+    (artifact_dir / "seeds.json").write_text(
+        json.dumps(seeds, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (artifact_dir / "environment.txt").write_text(
+        "\n".join(f"{k}={v}" for k, v in sorted(manifest.runtime.items())) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (artifact_dir / "git.txt").write_text(
+        f"commit={manifest.git_commit}\ndirty={manifest.git_dirty}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    env = GridWorld(config.environment, split=config.split, seed=seeds["environment"])
+    learner = build_learner(
+        config.learner,
+        observation_dim=env.observation_dim,
+        action_count=env.action_count,
+        seed=seeds["learner"],
+    )
+    allow_learning = config.split == "train"
+
+    episode_rows: list[dict[str, Any]] = []
+    transition_hasher = hashlib.sha256()
+
+    try:
+        with StructuredLogger(artifact_dir / "logs" / "events.jsonl") as logger:
+            logger.log(
+                "run_started",
+                run_id=resolved_run_id,
+                experiment_id=config.experiment_id,
+                seed=config.seed,
+                split=config.split,
+                learner=config.learner.kind,
+            )
+            for ep in range(config.episodes):
+                obs = env.reset()
+                learner.reset_episode()
+                ep_return = 0.0
+                ep_steps = 0
+                td_sum = 0.0
+                reached_goal = False
+
+                while True:
+                    action = learner.act(obs)
+                    step = env.step(action)
+                    td_err = (
+                        learner.observe(
+                            obs,
+                            action,
+                            step.reward,
+                            step.observation,
+                            step.terminated,
+                        )
+                        if allow_learning
+                        else 0.0
+                    )
+                    transition_payload = json.dumps(
+                        [
+                            ep,
+                            ep_steps,
+                            obs,
+                            action,
+                            step.reward,
+                            step.observation,
+                            step.terminated,
+                            step.truncated,
+                        ],
+                        separators=(",", ":"),
+                    )
+                    transition_hasher.update(transition_payload.encode("utf-8"))
+
+                    ep_return += step.reward
+                    ep_steps += 1
+                    td_sum += td_err
+                    obs = step.observation
+                    if step.terminated:
+                        reached_goal = True
+                    if step.terminated or step.truncated:
+                        break
+
+                mean_td = td_sum / ep_steps if ep_steps > 0 else 0.0
+                row: dict[str, Any] = {
+                    "episode": ep,
+                    "steps": ep_steps,
+                    "total_return": round(ep_return, 6),
+                    "reached_goal": int(reached_goal),
+                    "mean_td_error": round(mean_td, 6),
+                }
+                episode_rows.append(row)
+                logger.log("episode_finished", **row)
+
+            mean_return = sum(r["total_return"] for r in episode_rows) / len(episode_rows)
+            completion_rate = sum(r["reached_goal"] for r in episode_rows) / len(episode_rows)
+            mean_steps = sum(r["steps"] for r in episode_rows) / len(episode_rows)
+            total_steps = sum(r["steps"] for r in episode_rows)
+            transition_digest = transition_hasher.hexdigest()
+
+            metrics: dict[str, Any] = {
+                "experiment_id": config.experiment_id,
+                "run_id": resolved_run_id,
+                "seed": config.seed,
+                "split": config.split,
+                "learner": config.learner.kind,
+                "episodes": config.episodes,
+                "total_steps": total_steps,
+                "mean_return": round(mean_return, 6),
+                "completion_rate": round(completion_rate, 6),
+                "mean_steps": round(mean_steps, 6),
+                "transition_digest": transition_digest,
+            }
+            (artifact_dir / "metrics.json").write_text(
+                json.dumps(metrics, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            with (artifact_dir / "metrics_per_episode.csv").open(
+                "w", encoding="utf-8", newline=""
+            ) as csv_handle:
+                writer = csv.DictWriter(
+                    csv_handle,
+                    fieldnames=[
+                        "episode",
+                        "steps",
+                        "total_return",
+                        "reached_goal",
+                        "mean_td_error",
+                    ],
+                )
+                writer.writeheader()
+                writer.writerows(episode_rows)
+
+            logger.log("run_completed", **metrics)
+    except Exception:
+        manifest.status = "failed"
+        manifest.save_yaml(artifact_dir / "manifest.yaml")
+        raise
+
+    manifest.status = "completed"
+    manifest.save_yaml(artifact_dir / "manifest.yaml")
+    _write_checksums(artifact_dir)
+
+    return RunSummary(
+        run_id=resolved_run_id,
+        experiment_id=config.experiment_id,
+        artifact_dir=artifact_dir,
+        config_hash=config.config_hash(),
+        seed=config.seed,
+        git_commit=manifest.git_commit,
+        episodes=config.episodes,
+        mean_return=round(mean_return, 6),
+        completion_rate=round(completion_rate, 6),
+        mean_steps=round(mean_steps, 6),
+        transition_digest=transition_digest,
+    )

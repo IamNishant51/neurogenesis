@@ -4,15 +4,15 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 ## M0 — Reproducible research skeleton
 
-- [ ] T000 Read all mandatory documents and report a one-page implementation plan; no code changes in this task.
-- [ ] T001 Inspect available Python, GPU, OS and package tooling; record versions without exposing secrets.
-- [ ] T002 Initialize a `uv` Python project with an importable `neurogenesis` package and dev dependencies.
-- [ ] T003 Add config schema, run manifest schema, seed utility and structured logger.
-- [ ] T004 Add a deterministic toy grid-world with documented observation/action/reward interface.
-- [ ] T005 Implement random policy and a simple tabular/linear or rate-network baseline.
-- [ ] T006 Add unit, integration, scientific-invariant and smoke tests.
-- [ ] T007 Add CI for formatting, lint, type checks and tests.
-- [ ] T008 Demonstrate a repeatable smoke run and produce an artifact bundle.
+- [x] T000 Read all mandatory documents and report a one-page implementation plan; no code changes in this task. (`implementation/M0_PLAN.md`)
+- [x] T001 Inspect available Python, GPU, OS and package tooling; record versions without exposing secrets. (`implementation/ENVIRONMENT_BASELINE.md`)
+- [x] T002 Initialize a `uv` Python project with an importable `neurogenesis` package and dev dependencies. (`pyproject.toml`, `uv.lock`, `neurogenesis/__init__.py`)
+- [x] T003 Add config schema, run manifest schema, seed utility and structured logger. (`neurogenesis/config/`, `neurogenesis/experiments/`)
+- [x] T004 Add a deterministic toy grid-world with documented observation/action/reward interface. (`neurogenesis/environments/`)
+- [x] T005 Implement random policy and a simple tabular/linear or rate-network baseline. (`neurogenesis/learners/`)
+- [x] T006 Add unit, integration, scientific-invariant and smoke tests. (`tests/`)
+- [x] T007 Add CI for formatting, lint, type checks and tests. (`.github/workflows/ci.yml`)
+- [x] T008 Demonstrate a repeatable smoke run and produce an artifact bundle. (`configs/experiments/smoke.yaml`, `neurogenesis/cli/main.py`, `neurogenesis/experiments/runner.py`)
 
 ## M1 — Minimal SNN
 
