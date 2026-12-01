@@ -39,7 +39,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 - [x] T040 Implement bounded episodic memory with versioned schema. (`neurogenesis/memory.py`, `neurogenesis/config/schema.py`, `neurogenesis/config/load.py`, `neurogenesis/experiments/runner.py`, `tests/unit/test_episodic_memory.py`)
 - [x] T041 Implement replay sampler and deterministic replay tests. (`neurogenesis/memory.py`, `neurogenesis/config/schema.py`, `neurogenesis/learners/snn.py`, `neurogenesis/experiments/runner.py`, `tests/unit/test_replay_sampler.py`)
-- [ ] T042 Create multi-task sequence and forgetting/transfer metrics.
+- [x] T042 Create multi-task sequence and forgetting/transfer metrics. (`experiments/METRICS.md`, `neurogenesis/experiments/continual.py`, `tests/integration/test_continual_learning.py`)
 - [ ] T043 Run replay ablation and report retention vs compute/memory cost.
 
 ## M5 — Meta-plasticity and curriculum

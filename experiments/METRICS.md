@@ -18,6 +18,20 @@ No single metric defines intelligence. Report a vector of task, learning, retent
 - area under the learning curve;
 - sample efficiency.
 
+### Continual forgetting and transfer metric specification
+
+Consider an ordered sequence of $K \ge 3$ tasks $(\mathcal{T}_0, \dots, \mathcal{T}_{K-1})$ sharing observation/action interfaces. Let $R_{p, j}$ denote the held-out `split="test"` mean episodic return on task $\mathcal{T}_j$ (and $C_{p, j} \in [0, 1]$ the held-out completion rate) measured with learning, memory writes, and replay disabled after phase $p \in \{0, 1, \dots, K\}$, where $p = 0$ is before any training and $p \ge 1$ is immediately after completing training phase $\mathcal{T}_{p-1}$. Let $R^{\text{scratch}}_j$ denote the held-out `split="test"` mean return of an isolated same-architecture learner trained from scratch solely on task $\mathcal{T}_j$ with matched seed and single-phase interaction budget.
+
+- **Per-task final retention:** $R_{K, j}$ (final held-out return on task $j$ after phase $K$).
+- **Average final performance:** $\overline{R}_K = \frac{1}{K}\sum_{j=0}^{K-1} R_{K, j}$ (likewise $\overline{C}_K$ for completion rate).
+- **Per-task forgetting ($j < K - 1$):** peak prior post-training drop
+  $$F_j = \max_{p \in \{j+1, \dots, K-1\}} R_{p, j} - R_{K, j}$$
+  (positive $F_j > 0$ measures performance lost on earlier task $j$ after subsequent phases; negative $F_j < 0$ indicates backward improvement). Mean forgetting across earlier tasks is $\overline{F} = \frac{1}{K-1}\sum_{j=0}^{K-2} F_j$.
+- **Zero-shot forward transfer ($j \ge 1$):** pre-training gain on task $j$ immediately before phase $j+1$ relative to the untrained $p=0$ baseline: $FT^{(0)}_j = R_{j, j} - R_{0, j}$ (using 0-indexed phase before task $j$ is trained, i.e., $R_{p=j, j} - R_{0, j}$).
+- **Transfer vs from-scratch baseline ($j \ge 1$):** post-phase gain over a matched from-scratch single-task learner:
+  $$T^{\text{scratch}}_j = R_{j+1, j} - R^{\text{scratch}}_j, \qquad \overline{T}^{\text{scratch}} = \frac{1}{K-1}\sum_{j=1}^{K-1} T^{\text{scratch}}_j.$$
+  (Positive values indicate faster/higher attainment than learning task $j$ from scratch under the same per-phase budget; negative values quantify interference or negative transfer.)
+
 ## Prediction/world model
 
 - next-state prediction loss on held-out transitions;
