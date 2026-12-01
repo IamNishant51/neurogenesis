@@ -11,7 +11,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 - [x] T004 Add a deterministic toy grid-world with documented observation/action/reward interface. (`neurogenesis/environments/`)
 - [x] T005 Implement random policy and a simple tabular/linear or rate-network baseline. (`neurogenesis/learners/`)
 - [x] T006 Add unit, integration, scientific-invariant and smoke tests. (`tests/`)
-- [ ] T007 Add CI for formatting, lint, type checks and tests.
+- [x] T007 Add CI for formatting, lint, type checks and tests. (`.github/workflows/ci.yml`)
 - [ ] T008 Demonstrate a repeatable smoke run and produce an artifact bundle.
 
 ## M1 — Minimal SNN
