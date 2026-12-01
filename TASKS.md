@@ -9,7 +9,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 - [x] T002 Initialize a `uv` Python project with an importable `neurogenesis` package and dev dependencies. (`pyproject.toml`, `uv.lock`, `neurogenesis/__init__.py`)
 - [x] T003 Add config schema, run manifest schema, seed utility and structured logger. (`neurogenesis/config/`, `neurogenesis/experiments/`)
 - [x] T004 Add a deterministic toy grid-world with documented observation/action/reward interface. (`neurogenesis/environments/`)
-- [ ] T005 Implement random policy and a simple tabular/linear or rate-network baseline.
+- [x] T005 Implement random policy and a simple tabular/linear or rate-network baseline. (`neurogenesis/learners/`)
 - [ ] T006 Add unit, integration, scientific-invariant and smoke tests.
 - [ ] T007 Add CI for formatting, lint, type checks and tests.
 - [ ] T008 Demonstrate a repeatable smoke run and produce an artifact bundle.
