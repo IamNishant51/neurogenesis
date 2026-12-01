@@ -206,7 +206,7 @@ class SNNQLearner:
             else (
                 PredictionConfig()
                 if exploration_config is not None
-                and exploration_config.strategy == "prediction_error"
+                and exploration_config.strategy in ("prediction_error", "learning_progress")
                 else None
             )
         )
@@ -418,6 +418,11 @@ class SNNQLearner:
     def last_prediction_error(self) -> float:
         """Pre-update prediction MSE from the most recent observe() step."""
         return self._last_prediction_error
+
+    @property
+    def last_learning_progress(self) -> float:
+        """Latest windowed learning-progress signal LP_t if active."""
+        return float(getattr(self._exploration, "last_learning_progress", 0.0))
 
     def last_step_trace(self) -> tuple[Tensor, Tensor, float] | None:
         """Return `(spikes, membranes_mv, last_update_norm)` from the most recent step."""

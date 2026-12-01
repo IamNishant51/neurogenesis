@@ -19,7 +19,7 @@ LearnerKind = Literal[
 ]
 PlasticityRule = Literal["fixed", "stdp", "rstdp"]
 ModulatorMode = Literal["rpe", "reward"]
-ExplorationKind = Literal["random", "reward_only", "prediction_error"]
+ExplorationKind = Literal["random", "reward_only", "prediction_error", "learning_progress"]
 
 
 @dataclass(frozen=True)
@@ -27,16 +27,27 @@ class ExplorationConfig:
     """Typed exploration and intrinsic-reward configuration."""
 
     strategy: ExplorationKind = "reward_only"
-    intrinsic_scale: float = 0.2  # beta weighting on prediction signal
+    intrinsic_scale: float = 0.2  # beta weighting on prediction / LP signal
     intrinsic_max: float = 0.1  # hard cap r_max on per-step intrinsic reward
+    lp_window_size: int = 10  # steps W in each non-overlapping learning-progress window
+    lp_ema_alpha: float = 0.2  # dimensionless EMA decay factor alpha in (0, 1]
 
     def __post_init__(self) -> None:
-        if self.strategy not in ("random", "reward_only", "prediction_error"):
+        if self.strategy not in (
+            "random",
+            "reward_only",
+            "prediction_error",
+            "learning_progress",
+        ):
             raise ValueError(f"Unsupported exploration strategy: {self.strategy!r}")
         if self.intrinsic_scale < 0.0:
             raise ValueError("intrinsic_scale must be >= 0.")
         if self.intrinsic_max < 0.0:
             raise ValueError("intrinsic_max must be >= 0.")
+        if self.lp_window_size < 2:
+            raise ValueError("lp_window_size must be >= 2.")
+        if not (0.0 < self.lp_ema_alpha <= 1.0):
+            raise ValueError("lp_ema_alpha must be in (0, 1].")
 
 
 @dataclass(frozen=True)

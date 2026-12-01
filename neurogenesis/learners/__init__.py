@@ -9,6 +9,7 @@ from neurogenesis.learners.baselines import (
 )
 from neurogenesis.learners.exploration import (
     ExplorationStrategy,
+    LearningProgressExplorationStrategy,
     PredictionErrorExplorationStrategy,
     RandomExplorationStrategy,
     RewardOnlyExplorationStrategy,
@@ -28,6 +29,7 @@ __all__ = [
     "ExplorationStrategy",
     "LIFCell",
     "LIFConfig",
+    "LearningProgressExplorationStrategy",
     "LinearRateLearner",
     "NextStatePredictor",
     "PairSTDP",
