@@ -3,6 +3,7 @@
 from neurogenesis.experiments.diagnostics import (
     DIAGNOSTICS_SCHEMA_VERSION,
     SNNDiagnosticsRecorder,
+    StabilityThresholds,
 )
 from neurogenesis.experiments.manifest import (
     RunManifest,
@@ -18,6 +19,7 @@ __all__ = [
     "RunManifest",
     "RunSummary",
     "SNNDiagnosticsRecorder",
+    "StabilityThresholds",
     "StructuredLogger",
     "build_run_manifest",
     "derive_seed",

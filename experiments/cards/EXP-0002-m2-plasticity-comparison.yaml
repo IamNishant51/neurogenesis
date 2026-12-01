@@ -1,0 +1,80 @@
+id: EXP-0002
+status: complete # executed after preregistration; hypothesis and metrics unchanged
+question: >
+  Under matched 5x5 deterministic GridWorld observations, action space, and
+  100-episode interaction budgets, how do local two-factor pair-based STDP
+  (snn_stdp) and three-factor reward-modulated STDP (snn_rstdp) perform relative
+  to the frozen-weight SNN control (snn_fixed) and M1 baselines (random,
+  tabular_q, linear_rate, snn_surrogate), and do local plasticity runs remain
+  within stability bounds (finite weights, bounded L2 norms, non-silent/non-exploding
+  firing rates)?
+hypothesis: >
+  1. snn_fixed establishes the zero-update reward floor (mean_update_norm == 0).
+  2. Unsupervised two-factor snn_stdp modifies weights purely from local
+     pre/post timing without reward feedback and is NOT expected to improve task
+     return over snn_fixed.
+  3. Three-factor snn_rstdp (clipped TD RPE modulator over pair-STDP eligibility
+     traces) will remain bounded/stable and outperform snn_fixed and snn_stdp,
+     while trailing or approaching tabular_q and surrogate-gradient snn_surrogate
+     at the 100-episode budget.
+mechanism_under_test:
+  - Fixed-weight LIF control (requires_grad=False, plasticity disabled)
+  - Two-factor pair-based additive STDP (a_plus=0.01, a_minus=0.0105, tau_plus=20ms, tau_minus=20ms, w in [-2, 2])
+  - Three-factor reward-modulated STDP with eligibility trace (tau_e=100ms, eligibility_lr=0.05, modulator_mode=rpe, modulator_clip=1.0)
+independent_variables:
+  - learner.kind: [random, tabular_q, linear_rate, snn_fixed, snn_stdp, snn_rstdp, snn_surrogate]
+controlled_variables:
+  - environment: GridWorld 5x5 (start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]], max_steps=50)
+  - split: train
+  - episodes_per_seed: 100
+  - discount: 0.95
+  - epsilon: 0.1
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - seeds: [101, 102, 103, 104, 105]
+  - budgeted_mismatches_disclosed:
+      - tabular_q uses lr=0.25 over visited discrete state keys
+      - linear_rate uses semi-gradient TD(0) lr=0.1 over 28 parameters
+      - snn_fixed freezes all 356 parameters (0 updates)
+      - snn_stdp updates fc_in and fc_out locally via PairSTDP without reward/backprop (biases frozen)
+      - snn_rstdp updates fc_in and fc_out locally via RewardModulatedSTDP (tau_e=100ms, eta=0.05, rpe clip=1.0, no backprop; biases frozen)
+      - snn_surrogate updates all 356 parameters via Adam lr=0.01 + fast-sigmoid BPTT surrogate gradient
+training_environment: "synthetic GridWorld 5x5 (split=train)"
+validation_environment: "none (no post-hoc tuning on val/test)"
+test_environment: "repeatability check on seed 101 for both snn_stdp and snn_rstdp"
+baselines:
+  - random
+  - tabular_q
+  - linear_rate
+  - snn_fixed
+  - snn_surrogate
+primary_metrics:
+  - mean_return
+secondary_metrics:
+  - completion_rate
+  - last20_mean_return
+  - last20_completion_rate
+  - mean_steps
+  - mean_firing_rate_hz
+  - spike_sparsity
+  - is_stable
+  - weight_norm_growth_ratio
+  - wall_clock_sec
+compute_budget: "CPU-only, 5 seeds x 7 conditions x 100 episodes (max 50 steps/episode)"
+seeds: [101, 102, 103, 104, 105]
+run_count: 35
+exclusion_rules:
+  - Exclude only runs that crash or produce non-finite NaN/Inf membrane/weight states; report excluded or unstable runs verbatim.
+analysis_plan: >
+  Report per-condition mean, sample std, min, and max across the 5 paired seeds;
+  preserve per-seed outcomes and stability diagnostics; compute paired return
+  differences against snn_fixed and M1 baselines; verify identical weight
+  trajectories, spike_train_digest, and transition_digest across consecutive runs
+  on seed 101 for both snn_stdp and snn_rstdp.
+expected_failure_modes:
+  - Unsupervised snn_stdp fails to improve return over snn_fixed (or drifts into task-irrelevant attractors / silent LIF regimes)
+  - Negative RPE steps early in snn_rstdp training suppress input weights or slow convergence relative to tabular_q / snn_surrogate
+  - Weight-norm growth or firing-rate bounds trigger instability flags on some seeds
+source_ids:
+  - snntorch
+  - pytorch-install
+owner_approval: "approved-for-m2-plasticity"
