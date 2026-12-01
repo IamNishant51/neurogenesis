@@ -1,0 +1,71 @@
+# Ordered Agent Task Backlog
+
+Agents must work on the first unblocked task only. Mark an item complete only with evidence in the relevant commit/experiment report.
+
+## M0 — Reproducible research skeleton
+
+- [ ] T000 Read all mandatory documents and report a one-page implementation plan; no code changes in this task.
+- [ ] T001 Inspect available Python, GPU, OS and package tooling; record versions without exposing secrets.
+- [ ] T002 Initialize a `uv` Python project with an importable `neurogenesis` package and dev dependencies.
+- [ ] T003 Add config schema, run manifest schema, seed utility and structured logger.
+- [ ] T004 Add a deterministic toy grid-world with documented observation/action/reward interface.
+- [ ] T005 Implement random policy and a simple tabular/linear or rate-network baseline.
+- [ ] T006 Add unit, integration, scientific-invariant and smoke tests.
+- [ ] T007 Add CI for formatting, lint, type checks and tests.
+- [ ] T008 Demonstrate a repeatable smoke run and produce an artifact bundle.
+
+## M1 — Minimal SNN
+
+- [ ] T010 Implement and test LIF cell dynamics with explicit units and time step.
+- [ ] T011 Implement a small network and readout with full state reset/serialization.
+- [ ] T012 Record spike, membrane, activity and weight diagnostics.
+- [ ] T013 Compare to non-spiking baseline under matched conditions.
+
+## M2 — Plasticity
+
+- [ ] T020 Add fixed-weight control.
+- [ ] T021 Implement pair-based STDP with equation and timing tests.
+- [ ] T022 Implement optional reward-modulated STDP/eligibility trace as a separate strategy.
+- [ ] T023 Add stability checks and a preregistered comparison experiment.
+
+## M3 — Prediction and curiosity
+
+- [ ] T030 Implement next-state prediction head and held-out prediction evaluation.
+- [ ] T031 Add random, reward-only and prediction-error exploration conditions.
+- [ ] T032 Add learning-progress/uncertainty exploration only after its metric is specified.
+- [ ] T033 Add noise-seeking and reward-hacking diagnostics.
+
+## M4 — Memory and continual learning
+
+- [ ] T040 Implement bounded episodic memory with versioned schema.
+- [ ] T041 Implement replay sampler and deterministic replay tests.
+- [ ] T042 Create multi-task sequence and forgetting/transfer metrics.
+- [ ] T043 Run replay ablation and report retention vs compute/memory cost.
+
+## M5 — Meta-plasticity and curriculum
+
+- [ ] T050 Implement bounded meta-parameter controller with frozen incumbent.
+- [ ] T051 Implement procedural task generator with training-only seeds.
+- [ ] T052 Validate task diversity/difficulty and prevent test leakage.
+- [ ] T053 Evaluate cross-task and cross-environment transfer.
+
+## M6 — Neuroscience data pilot
+
+- [ ] T060 Select one exact dataset after question-first review.
+- [ ] T061 Create complete dataset manifest and terms review.
+- [ ] T062 Implement data adapter and format validation.
+- [ ] T063 Run small reproducible analysis with modality-appropriate claims.
+
+## M7 — Controlled architecture evolution (optional)
+
+- [ ] T070 Define the allowed candidate mutation schema.
+- [ ] T071 Implement isolated candidate execution and independent evaluation.
+- [ ] T072 Add regression gates and manual promotion workflow.
+
+## Task rules
+
+- Do not start M1 until M0 acceptance is satisfied.
+- Do not begin external data acquisition before M6 task T060 is approved.
+- Do not implement a dashboard before the CLI and experiment artifacts are stable.
+- Do not enable autonomous source-code self-modification.
+- Every completed task must update this file and include the exact commit/test evidence in the completion report.

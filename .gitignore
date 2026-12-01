@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environments and local secrets
+.venv/
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Research data and artifacts (never commit raw data by default)
+data/raw/
+data/interim/
+data/processed/
+data/cache/
+artifacts/
+checkpoints/
+models/
+*.nwb
+*.h5
+*.hdf5
+*.nii
+*.nii.gz
+*.edf
+*.bdf
+*.fif
+*.mat
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Experiment logs
+mlruns/
+wandb/
+lightning_logs/
+tensorboard/
+
+# Large downloaded archives
+*.zip
+*.tar
+*.tar.gz
+*.7z
