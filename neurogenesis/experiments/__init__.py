@@ -6,13 +6,16 @@ from neurogenesis.experiments.manifest import (
     build_run_manifest,
     file_sha256,
 )
+from neurogenesis.experiments.runner import RunSummary, run_experiment
 from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
 
 __all__ = [
     "RunManifest",
+    "RunSummary",
     "StructuredLogger",
     "build_run_manifest",
     "derive_seed",
     "file_sha256",
+    "run_experiment",
     "set_global_seeds",
 ]
