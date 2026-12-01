@@ -1,0 +1,324 @@
+"""Minimal M1 LIF spiking neural network, serialization, and Q-learner baseline."""
+
+from __future__ import annotations
+
+import json
+import random
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import torch
+from torch import Tensor, nn
+
+from neurogenesis.config.schema import SNNConfig
+from neurogenesis.learners.lif import LIFCell, LIFConfig
+
+Observation = tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class SpikingForwardResult:
+    """Output and full T-step spiking trace from one SpikingPolicyNetwork pass."""
+
+    readout: Tensor
+    spikes: Tensor  # shape (num_steps, batch, hidden_size)
+    membranes_mv: Tensor  # shape (num_steps, batch, hidden_size)
+
+
+class SpikingPolicyNetwork(nn.Module):
+    """Feed-forward LIF hidden population with linear spike-rate action readout.
+
+    At each observation, the hidden LIF layer is driven for `num_steps` ticks of
+    `dt_ms` by scaled linear input current `fc_in(obs) * input_scale_na` [nA].
+    Hidden membrane potential and refractory state carry across steps until
+    `reset_state()` is called (typically at episode boundaries).
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        output_dim: int,
+        config: SNNConfig | None = None,
+        *,
+        seed: int = 0,
+    ) -> None:
+        super().__init__()
+        if input_dim < 1 or output_dim < 1:
+            raise ValueError("input_dim and output_dim must be >= 1.")
+        self.input_dim = input_dim
+        self.output_dim = output_dim
+        self.config = config or SNNConfig()
+
+        self.fc_in = nn.Linear(input_dim, self.config.hidden_size)
+        self.lif = LIFCell(
+            size=self.config.hidden_size,
+            config=LIFConfig(
+                tau_m_ms=self.config.tau_m_ms,
+                v_rest_mv=self.config.v_rest_mv,
+                v_th_mv=self.config.v_th_mv,
+                v_reset_mv=self.config.v_reset_mv,
+                r_m_mohm=self.config.r_m_mohm,
+                dt_ms=self.config.dt_ms,
+                refractory_ms=self.config.refractory_ms,
+                surrogate_slope=self.config.surrogate_slope,
+            ),
+        )
+        self.fc_out = nn.Linear(self.config.hidden_size, output_dim)
+        self._init_weights(seed)
+
+    def _init_weights(self, seed: int) -> None:
+        gen = torch.Generator(device="cpu").manual_seed(seed)
+        with torch.no_grad():
+            nn.init.normal_(self.fc_in.weight, mean=0.0, std=0.35, generator=gen)
+            # Positive initial current bias keeps initial LIF population weakly active.
+            nn.init.uniform_(self.fc_in.bias, a=0.25, b=0.75, generator=gen)
+            nn.init.normal_(self.fc_out.weight, mean=0.0, std=0.05, generator=gen)
+            nn.init.zeros_(self.fc_out.bias)
+
+    def reset_state(self, batch_size: int = 1) -> None:
+        """Reset hidden LIF membrane potentials and refractory timers."""
+        self.lif.reset_state(batch_size=batch_size)
+
+    def forward(
+        self,
+        x: Tensor,
+        *,
+        initial_state: tuple[Tensor, Tensor] | None = None,
+        persist_state: bool = True,
+    ) -> SpikingForwardResult:
+        """Run `num_steps` LIF ticks and return readout Q-values plus spike/membrane traces."""
+        squeeze = x.ndim == 1
+        inp = x.unsqueeze(0) if squeeze else x
+        if inp.ndim != 2 or inp.shape[1] != self.input_dim:
+            raise ValueError(f"Expected shape (batch, {self.input_dim}) or ({self.input_dim},).")
+
+        batch_size = inp.shape[0]
+        if initial_state is not None:
+            membrane, refractory = initial_state
+        else:
+            if self.lif.membrane_mv.shape[0] != batch_size:
+                self.lif.reset_state(batch_size=batch_size)
+            membrane = self.lif.membrane_mv
+            refractory = self.lif.refractory_ms_remaining
+
+        drive_na = self.fc_in(inp) * self.config.input_scale_na
+        spike_steps: list[Tensor] = []
+        membrane_steps: list[Tensor] = []
+        for _ in range(self.config.num_steps):
+            spikes, membrane, refractory = self.lif.step_dynamics(drive_na, membrane, refractory)
+            spike_steps.append(spikes)
+            membrane_steps.append(membrane)
+
+        if persist_state:
+            self.lif.membrane_mv = membrane.detach()
+            self.lif.refractory_ms_remaining = refractory.detach()
+
+        spike_train = torch.stack(spike_steps, dim=0)
+        membrane_trace = torch.stack(membrane_steps, dim=0)
+        rates = spike_train.mean(dim=0)
+        readout = self.fc_out(rates)
+        if squeeze:
+            readout = readout.squeeze(0)
+        return SpikingForwardResult(
+            readout=readout,
+            spikes=spike_train,
+            membranes_mv=membrane_trace,
+        )
+
+    def save(self, path: str | Path) -> Path:
+        """Serialize network weights, LIF buffers, and architecture config to disk."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload: dict[str, Any] = {
+            "schema_version": 1,
+            "input_dim": self.input_dim,
+            "output_dim": self.output_dim,
+            "config": asdict(self.config),
+            "state_dict": self.state_dict(),
+        }
+        torch.save(payload, target)
+        return target
+
+    @classmethod
+    def load(cls, path: str | Path) -> SpikingPolicyNetwork:
+        """Restore network weights, LIF state buffers, and architecture config."""
+        payload = torch.load(Path(path), map_location="cpu", weights_only=True)
+        if int(payload["schema_version"]) != 1:
+            raise ValueError(f"Unsupported checkpoint schema_version: {payload['schema_version']}")
+        cfg = SNNConfig(**payload["config"])
+        net = cls(
+            input_dim=int(payload["input_dim"]),
+            output_dim=int(payload["output_dim"]),
+            config=cfg,
+        )
+        state_dict = payload["state_dict"]
+        net.lif.reset_state(batch_size=int(state_dict["lif.membrane_mv"].shape[0]))
+        net.load_state_dict(state_dict)
+        return net
+
+
+class SNNQLearner:
+    """M1 LIF spiking Q-learner with optional surrogate-gradient TD(0) updates.
+
+    Set `trainable=False` for the fixed-weight SNN baseline (`BASELINES.md` #5) or
+    `trainable=True` for the surrogate-gradient trainable SNN baseline (`#6`).
+    """
+
+    def __init__(
+        self,
+        observation_dim: int,
+        action_count: int,
+        *,
+        snn_config: SNNConfig | None = None,
+        learning_rate: float = 0.01,
+        discount: float = 0.95,
+        epsilon: float = 0.1,
+        trainable: bool = True,
+        seed: int = 0,
+    ) -> None:
+        self.observation_dim = observation_dim
+        self.action_count = action_count
+        self.learning_rate = learning_rate
+        self.discount = discount
+        self.epsilon = epsilon
+        self.trainable = trainable
+        self._rng = random.Random(seed)
+        self.network = SpikingPolicyNetwork(
+            input_dim=observation_dim,
+            output_dim=action_count,
+            config=snn_config,
+            seed=seed,
+        )
+        self._optimizer = (
+            torch.optim.Adam(self.network.parameters(), lr=learning_rate) if trainable else None
+        )
+        self._pre_act_state: tuple[Tensor, Tensor] | None = None
+        self._post_act_state: tuple[Tensor, Tensor] | None = None
+        self._last_forward: SpikingForwardResult | None = None
+        self._last_update_norm: float = 0.0
+
+    def reset_episode(self) -> None:
+        self.network.reset_state(batch_size=1)
+        self._pre_act_state = None
+        self._post_act_state = None
+        self._last_forward = None
+        self._last_update_norm = 0.0
+
+    def act(self, observation: Observation) -> int:
+        obs_t = torch.tensor(observation, dtype=torch.float32)
+        self._pre_act_state = (
+            self.network.lif.membrane_mv.clone(),
+            self.network.lif.refractory_ms_remaining.clone(),
+        )
+        with torch.no_grad():
+            res = self.network(obs_t, persist_state=True)
+        self._post_act_state = (
+            self.network.lif.membrane_mv.clone(),
+            self.network.lif.refractory_ms_remaining.clone(),
+        )
+        self._last_forward = res
+        self._last_update_norm = 0.0
+
+        if self._rng.random() < self.epsilon:
+            return self._rng.randrange(self.action_count)
+        q_values = res.readout.tolist()
+        best_val = max(q_values)
+        best_actions = [idx for idx, val in enumerate(q_values) if val == best_val]
+        return self._rng.choice(best_actions)
+
+    def observe(
+        self,
+        observation: Observation,
+        action: int,
+        reward: float,
+        next_observation: Observation,
+        terminated: bool,
+    ) -> float:
+        obs_t = torch.tensor(observation, dtype=torch.float32)
+        next_obs_t = torch.tensor(next_observation, dtype=torch.float32)
+        with torch.no_grad():
+            if terminated:
+                next_max = 0.0
+            else:
+                next_res = self.network(
+                    next_obs_t, initial_state=self._post_act_state, persist_state=False
+                )
+                next_max = float(next_res.readout.max().item())
+            target = reward + self.discount * next_max
+
+        if not self.trainable or self._optimizer is None:
+            with torch.no_grad():
+                cur_res = (
+                    self._last_forward
+                    if self._last_forward is not None
+                    else self.network(obs_t, initial_state=self._pre_act_state, persist_state=False)
+                )
+                td_err = abs(target - float(cur_res.readout[action].item()))
+            self._last_update_norm = 0.0
+            return td_err
+
+        self._optimizer.zero_grad()
+        pred_res = self.network(obs_t, initial_state=self._pre_act_state, persist_state=False)
+        q_cur = pred_res.readout[action]
+        target_t = torch.tensor(target, dtype=torch.float32)
+        loss = 0.5 * (target_t - q_cur).pow(2)
+        loss.backward()
+
+        before = [p.detach().clone() for p in self.network.parameters()]
+        nn.utils.clip_grad_norm_(self.network.parameters(), max_norm=1.0)
+        self._optimizer.step()
+        sq_diff = sum(
+            float((p.detach() - b).pow(2).sum().item())
+            for p, b in zip(self.network.parameters(), before, strict=True)
+        )
+        self._last_update_norm = sq_diff**0.5
+        return abs(target - float(q_cur.detach().item()))
+
+    def save(self, path: str | Path) -> Path:
+        """Serialize learner weights, LIF state, optimizer state, and RNG state."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload: dict[str, Any] = {
+            "schema_version": 1,
+            "observation_dim": self.observation_dim,
+            "action_count": self.action_count,
+            "learning_rate": self.learning_rate,
+            "discount": self.discount,
+            "epsilon": self.epsilon,
+            "trainable": self.trainable,
+            "snn_config": asdict(self.network.config),
+            "network_state_dict": self.network.state_dict(),
+            "optimizer_state_dict": self._optimizer.state_dict()
+            if self._optimizer is not None
+            else None,
+            "rng_state_json": json.dumps([rng_state[0], list(rng_state[1]), rng_state[2]])
+            if (rng_state := self._rng.getstate())
+            else "",
+        }
+        torch.save(payload, target)
+        return target
+
+    @classmethod
+    def load(cls, path: str | Path) -> SNNQLearner:
+        """Restore SNNQLearner with identical parameters, LIF state, optimizer, and RNG."""
+        payload = torch.load(Path(path), map_location="cpu", weights_only=True)
+        if int(payload["schema_version"]) != 1:
+            raise ValueError(f"Unsupported learner checkpoint version: {payload['schema_version']}")
+        learner = cls(
+            observation_dim=int(payload["observation_dim"]),
+            action_count=int(payload["action_count"]),
+            snn_config=SNNConfig(**payload["snn_config"]),
+            learning_rate=float(payload["learning_rate"]),
+            discount=float(payload["discount"]),
+            epsilon=float(payload["epsilon"]),
+            trainable=bool(payload["trainable"]),
+        )
+        state_dict = payload["network_state_dict"]
+        learner.network.lif.reset_state(batch_size=int(state_dict["lif.membrane_mv"].shape[0]))
+        learner.network.load_state_dict(state_dict)
+        if learner._optimizer is not None and payload["optimizer_state_dict"] is not None:
+            learner._optimizer.load_state_dict(payload["optimizer_state_dict"])
+        rng_ver, rng_internal, rng_gauss = json.loads(payload["rng_state_json"])
+        learner._rng.setstate((rng_ver, tuple(rng_internal), rng_gauss))
+        return learner

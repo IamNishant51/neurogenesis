@@ -8,6 +8,7 @@ from neurogenesis.learners.baselines import (
     build_learner,
 )
 from neurogenesis.learners.lif import LIFCell, LIFConfig
+from neurogenesis.learners.snn import SNNQLearner, SpikingForwardResult, SpikingPolicyNetwork
 
 __all__ = [
     "LIFCell",
@@ -15,6 +16,9 @@ __all__ = [
     "LinearRateLearner",
     "Policy",
     "RandomPolicy",
+    "SNNQLearner",
+    "SpikingForwardResult",
+    "SpikingPolicyNetwork",
     "TabularQLearner",
     "build_learner",
 ]
