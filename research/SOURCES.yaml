@@ -1,0 +1,188 @@
+# Source registry. URLs were checked during initial repository preparation on 2026-12-01.
+# Agents must re-check before use; availability and API details can change.
+# status values: official | primary-paper | benchmark | tool-docs | secondary
+sources:
+  - id: braintrace-docs
+    title: BrainTrace documentation
+    type: tool-docs
+    url: https://brainx.chaobrain.com/braintrace/
+    source_url: https://github.com/chaobrain/braintrace
+    scope: Eligibility-trace propagation and online learning for RNNs and SNNs; docs specify Python 3.11+ and CPU/NVIDIA GPU install extras.
+    license: Apache-2.0 (verify repository LICENSE at time of use)
+    caveat: Separate JAX/BrainX stack; evaluate compatibility and benchmark fit before adding as a dependency.
+  - id: bi-poo-1998-stdp
+    title: "Synaptic modifications in cultured hippocampal neurons: dependence on spike timing, synaptic strength, and postsynaptic cell type"
+    type: primary-paper
+    url: https://pmc.ncbi.nlm.nih.gov/articles/PMC6793365/
+    doi: https://doi.org/10.1523/JNEUROSCI.18-24-10464.1998
+    scope: Experimental evidence for spike-timing-dependent synaptic changes in cultured rat hippocampal neurons.
+    caveat: Specific preparation and cell context; not a universal plasticity rule.
+  - id: izhikevich-2007-three-factor
+    title: Solving the distal reward problem through linkage of STDP and dopamine signaling
+    type: primary-paper
+    url: https://pubmed.ncbi.nlm.nih.gov/17220510/
+    doi: https://doi.org/10.1093/cercor/bhl152
+    scope: Computational model linking STDP and dopamine signal to delayed reward assignment.
+    caveat: Model result, not proof that all biological reward learning uses this exact rule.
+  - id: nwb-format
+    title: NWB Format Specification overview
+    type: official
+    url: https://nwb-schema.readthedocs.io/en/stable/format_description.html
+    scope: Describes the NWB data format structure and intended use for neurophysiology data.
+  - id: braintrace-2026
+    title: Model-agnostic linear-memory online learning in spiking neural networks (BrainTrace)
+    type: primary-paper
+    url: https://www.nature.com/articles/s41467-026-68453-w
+    alternate_url: https://www.microsoft.com/en-us/research/publication/model-agnostic-linear-memory-online-learning-in-spiking-neural-networks/
+    date: 2026-01
+    scope: Online learning rules and tooling for spiking neural networks; includes a Drosophila-scale model result.
+    caveat: Not human whole-brain emulation and not evidence of general intelligence.
+  - id: dreamerv3
+    title: Mastering Diverse Domains through World Models (DreamerV3)
+    type: primary-paper
+    url: https://arxiv.org/abs/2301.04104
+    scope: Model-based reinforcement learning with a learned world model.
+    caveat: RL benchmark results do not establish biological equivalence.
+  - id: poet
+    title: "POET: Paired Open-Ended Trailblazer"
+    type: primary-paper
+    url: https://arxiv.org/abs/1901.01753
+    scope: Co-evolution of environments and agents.
+    caveat: Specific procedural environment setting; do not generalize beyond evidence.
+  - id: darwin-godel-machine
+    title: Darwin Gödel Machine
+    type: primary-paper
+    url: https://arxiv.org/abs/2505.22954
+    date: 2025-05
+    scope: Evolutionary improvement of coding agents with benchmark feedback.
+    caveat: Agent-level self-improvement, not autonomous foundation-model invention.
+  - id: clbench-2026
+    title: Continual Learning Bench
+    type: benchmark
+    url: https://arxiv.org/abs/2606.05661
+    project_url: https://continual-learning-bench.com/
+    date: 2026-06
+    scope: Experience-driven improvement for stateful LLM agent tasks.
+    caveat: Not a direct SNN benchmark.
+  - id: cle-2026
+    title: Continual Learning Exam
+    type: benchmark
+    url: https://arxiv.org/abs/2610.33956
+    date: 2026-10
+    scope: Long-horizon task ladder and continual learning evaluation for LLM agents.
+    caveat: Not a direct biological or SNN benchmark.
+  - id: allen-brain-map
+    title: Allen Brain Map
+    type: official
+    url: https://brain-map.org/
+    docs_url: https://brain-map.org/support/documentation
+    scope: Multiple brain reference atlases and datasets; modality/species varies by resource.
+  - id: allen-cell-types-api
+    title: Allen Cell Types Database API
+    type: official
+    url: https://brain-map.org/support/documentation/cell-types-database-api
+    scope: Cell-level electrophysiology, morphology, features and neuronal models. Verify species for every record; widely used Cell Types Database recordings are mouse data.
+  - id: allensdk
+    title: AllenSDK documentation
+    type: tool-docs
+    url: https://allensdk.readthedocs.io/en/latest/
+    source_url: https://github.com/AllenInstitute/AllenSDK
+    scope: Python access to selected Allen Institute data resources.
+    caveat: Check maintenance status and compatibility before depending on it.
+  - id: logothetis-2001-bold
+    title: Neurophysiological investigation of the basis of the fMRI signal
+    type: primary-paper
+    url: https://pubmed.ncbi.nlm.nih.gov/11449264/
+    doi: https://doi.org/10.1038/35084005
+    scope: Physiological investigation of BOLD fMRI signal relationships with local field potentials and neuronal activity in monkey visual cortex.
+    caveat: This is a specific experimental study; use it to support the distinction between hemodynamic BOLD and direct spike recordings, not to claim one universal mapping for every brain region or task.
+  - id: hcp
+    title: Human Connectome Project
+    type: official
+    url: https://www.humanconnectome.org/
+    access_url: https://db.humanconnectome.org/
+    scope: Human structural/functional connectivity, imaging and behavioural data across studies.
+    caveat: Registration, data-use terms and study-specific conditions may apply. fMRI is not single-neuron recording.
+  - id: hcp-access
+    title: HCP access instructions
+    type: official
+    url: https://wiki.humanconnectome.org/docs/How%20to%20Access%20Data%20on%20ConnectomeDB.html
+    scope: ConnectomeDB access flow and data-use terms.
+  - id: dandi
+    title: DANDI Archive
+    type: official
+    url: https://dandiarchive.org/
+    docs_url: https://docs.dandiarchive.org/
+    download_docs: https://docs.dandiarchive.org/user-guide-using/accessing-data/downloading/
+    scope: Neurophysiology, optical physiology, behavioural time series and related data; many datasets are animal research.
+  - id: openneuro
+    title: OpenNeuro
+    type: official
+    url: https://openneuro.org/
+    docs_url: https://docs.openneuro.org/
+    scope: BIDS-formatted neuroimaging and electrophysiology datasets; inspect each dataset's modality, license and access terms.
+  - id: biccn
+    title: BRAIN Initiative Cell Census Network
+    type: official
+    url: https://biccn.org/
+    scope: Multimodal cell census and atlas projects across human and model-organism brains; discover exact project/access portal and terms.
+  - id: bids
+    title: Brain Imaging Data Structure specification
+    type: official
+    url: https://bids-specification.readthedocs.io/
+    scope: Organization and metadata specification for neuroimaging datasets.
+  - id: nwb
+    title: Neurodata Without Borders
+    type: official
+    url: https://nwb.org/
+    tools_url: https://nwb.org/tools/core/pynwb/
+    docs_url: https://pynwb.readthedocs.io/
+    scope: Standardized data format and API for neurophysiology data.
+  - id: snntorch
+    title: snnTorch documentation
+    type: tool-docs
+    url: https://snntorch.readthedocs.io/en/latest/
+    tutorials_url: https://snntorch.readthedocs.io/en/latest/tutorials/index.html
+    scope: PyTorch-integrated spiking neural network components and tutorials.
+  - id: brian2
+    title: Brian 2 simulator
+    type: tool-docs
+    url: https://brian2.readthedocs.io/
+    source_url: https://github.com/brian-team/brian2
+    scope: Clock-driven spiking network simulation.
+  - id: nest
+    title: NEST simulator
+    type: tool-docs
+    url: https://nest-simulator.readthedocs.io/
+    source_url: https://github.com/nest/nest-simulator
+    scope: Large-scale spiking neural networks focused on network dynamics and structure.
+  - id: neuron
+    title: NEURON simulator
+    type: tool-docs
+    url: https://www.neuronsimulator.org/
+    scope: Detailed single-neuron and network models.
+  - id: arbor
+    title: Arbor simulator
+    type: tool-docs
+    url: https://docs.arbor-sim.org/en/latest/
+    scope: High-performance multi-compartment neural simulation.
+  - id: nengo
+    title: Nengo documentation
+    type: tool-docs
+    url: https://www.nengo.ai/documentation/
+    scope: Neural engineering framework and cognitive model ecosystem.
+  - id: pytorch-install
+    title: PyTorch installation selector
+    type: official
+    url: https://pytorch.org/get-started/locally/
+    scope: Select correct OS, Python, package and CUDA-compatible install command.
+  - id: gymnasium
+    title: Gymnasium documentation
+    type: tool-docs
+    url: https://gymnasium.farama.org/
+    scope: Standard environment API; verify API version used by implementation.
+  - id: openneuro-data-download
+    title: OpenNeuro advanced access documentation
+    type: official
+    url: https://docs.openneuro.org/
+    scope: Search datasets and use documented CLI/API/git methods; public dataset access details may vary.

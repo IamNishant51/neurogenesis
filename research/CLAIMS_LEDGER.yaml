@@ -1,0 +1,54 @@
+# Claim ledger: keep facts, interpretations, and unknowns separate.
+# Update status only with evidence and a source ID from SOURCES.yaml.
+claims:
+  - id: C-001
+    statement: Human fMRI/BOLD data are indirect hemodynamic measurements and are not single-neuron spike recordings.
+    status: OBSERVED
+    sources: [hcp, logothetis-2001-bold]
+    implementation_effect: Do not use fMRI as a direct spike-target dataset.
+  - id: C-002
+    statement: The Allen Cell Types Database provides electrophysiology and morphology resources, including NWB data and neuronal models; current documentation lists both mouse and human records, and species must be checked per record.
+    status: OBSERVED
+    sources: [allen-cell-types-api, allensdk]
+    implementation_effect: Build metadata-first ingestion and preserve species labels.
+  - id: C-003
+    statement: DANDI hosts standardized neurophysiology and associated data; access/download uses dataset-specific versions and metadata.
+    status: OBSERVED
+    sources: [dandi]
+    implementation_effect: Resolve and pin Dandiset version before download.
+  - id: C-004
+    statement: BrainTrace proposes model-agnostic linear-memory online learning for spiking neural networks and reports a Drosophila-scale fit.
+    status: OBSERVED
+    sources: [braintrace-2026]
+    implementation_effect: Evaluate paper/code applicability; do not infer human cognition.
+  - id: C-005
+    statement: A combination of predictive learning, plasticity, replay and intrinsic motivation will outperform matched baselines on sequential tasks.
+    status: HYPOTHESIS
+    sources: [dreamerv3, poet]
+    implementation_effect: Test with preregistered ablations; do not present as established.
+  - id: C-006
+    statement: A small SNN can develop transferable, human-like general intelligence.
+    status: UNKNOWN
+    sources: []
+    implementation_effect: No such claim is allowed; use narrow task-specific evaluation.
+  - id: C-007
+    statement: Open datasets collectively provide a complete human mind or full dynamic connectome.
+    status: NOT_SUPPORTED
+    sources: [hcp, openneuro, allen-brain-map, biccn, dandi]
+    implementation_effect: Do not make this claim.
+
+  - id: C-008
+    statement: Spike-timing-dependent synaptic change has been experimentally observed in specified preparations, but the timing rule depends on context.
+    status: OBSERVED
+    sources: [bi-poo-1998-stdp]
+    implementation_effect: Treat pair-based STDP as one candidate rule and explicitly test context/bounds; do not call it a universal brain learning rule.
+  - id: C-009
+    statement: Eligibility traces combined with a delayed modulatory/reward signal are a computational account of distal reward assignment.
+    status: DERIVED
+    sources: [izhikevich-2007-three-factor]
+    implementation_effect: Test as a distinct candidate; do not label the generic modulator as dopamine unless its biological mapping is justified.
+  - id: C-010
+    statement: BrainTrace is an available JAX-based implementation for online learning in recurrent/spiking neural networks and is listed under Apache-2.0 in its public repository.
+    status: OBSERVED
+    sources: [braintrace-docs]
+    implementation_effect: Evaluate compatibility and reproducibility before dependency admission.

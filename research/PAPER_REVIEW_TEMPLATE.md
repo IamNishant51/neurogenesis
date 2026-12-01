@@ -1,0 +1,24 @@
+# Paper Review: <paper-id>
+
+- Full citation:
+- DOI / canonical URL:
+- Publication status: preprint / conference / journal / other
+- Version/date checked:
+- Authors/institution:
+- Primary question:
+- Task and environment:
+- Species / brain region / cell type (if applicable):
+- Data modality and sample structure:
+- Model and learning rule:
+- Baselines:
+- Metrics:
+- Compute budget / hardware:
+- Main quantitative results (quote exact table/figure and page/section):
+- Ablations:
+- Limitations stated by authors:
+- Limitations identified by reviewer:
+- Code/data availability and license:
+- Reproduction feasibility:
+- What it changes in NeuroGenesis:
+- What it does NOT establish:
+- Claim ledger IDs supported:
