@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="t d">
+<title id="t">NeuroGenesis neural mechanisms</title><desc id="d">Simplified leaky integrate-and-fire cell, membrane potential plot, STDP curve and three-factor plasticity abstraction.</desc>
+<defs><style>.ink{fill:none;stroke:#263a4e;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}.fine{fill:none;stroke:#637488;stroke-width:1.5;stroke-linecap:round}.h{font:700 29px Georgia,serif;fill:#23364a}.l{font:700 20px Arial,sans-serif;fill:#23364a}.s{font:16px Arial,sans-serif;fill:#55677a}.math{font:italic 22px Georgia,serif;fill:#23364a}</style></defs>
+<rect width="1200" height="720" fill="#fbfaf6"/><text x="52" y="55" class="h">Neural mechanisms · candidate computational abstractions</text><text x="54" y="84" class="s">Simplified teaching figures only; biological effects vary by cell type, circuit and experimental condition.</text>
+<path d="M42 112Q52 102 67 104H1133Q1148 106 1152 120V380H42Z" fill="#fffefa" stroke="#c6c9c7" stroke-width="1.5"/>
+<text x="70" y="148" class="l">1 · Leaky integrate-and-fire (LIF) unit</text>
+<g class="ink">
+<path d="M280 255L230 210L194 184M232 212L197 215L166 198M236 220L204 250L166 255M250 239L218 285L181 301M275 249L258 190L242 166M286 250L305 193L326 169M296 254L347 220L381 213M295 272L344 296L378 300"/>
+<ellipse cx="294" cy="260" rx="47" ry="37" fill="#e1ebf2"/><circle cx="294" cy="260" r="10" fill="#a7bdce" stroke="none"/>
+<path d="M341 260H410C430 260 438 248 454 237M410 260C430 272 438 283 454 294"/>
+<circle cx="458" cy="235" r="6" fill="#c89a5e"/><circle cx="458" cy="296" r="6" fill="#c89a5e"/>
+</g>
+<text x="156" y="167" class="s">Dendritic inputs</text><text x="294" y="320" class="s" text-anchor="middle">Soma / integration</text><text x="407" y="217" class="s">Axon</text>
+<path d="M510 318H730M510 318V176" class="fine"/><path d="M518 318L518 273L530 273L530 318M548 318L548 273L560 273L560 318M578 318L578 273L590 273L590 318M608 318L608 273L620 273L620 318M638 318L638 273L650 273L650 318" class="ink"/>
+<text x="620" y="346" class="s" text-anchor="middle">Output spike train</text>
+<path d="M780 180Q788 170 802 172H1115Q1128 174 1131 188V322Q1128 334 1115 334H802Q785 332 780 320Z" fill="#f3e8d2" stroke="#9a7a4b" stroke-width="1.5"/>
+<text x="955" y="214" text-anchor="middle" class="math">τₘ dV/dt = −(V − Vrest) + R I(t)</text><text x="955" y="254" text-anchor="middle" class="s">If V ≥ Vth: emit a spike,</text><text x="955" y="280" text-anchor="middle" class="s">then reset V to Vreset.</text><text x="955" y="310" text-anchor="middle" class="s">Model details are explicit configuration.</text>
+<path d="M42 410Q52 400 67 402H572Q586 404 590 418V679H42Z" fill="#fffefa" stroke="#c6c9c7" stroke-width="1.5"/>
+<text x="70" y="447" class="l">2 · Spike-timing-dependent plasticity</text>
+<path d="M110 626H535M320 652V494" class="fine"/>
+<path d="M320 626C275 628 242 655 190 654C158 651 139 641 125 635" stroke="#bd8980" stroke-width="7" opacity=".5" fill="none"/>
+<path d="M320 626C358 621 389 571 422 534C455 510 486 515 514 524" stroke="#90a887" stroke-width="7" opacity=".55" fill="none"/>
+<path d="M125 635C170 652 240 650 320 626C358 621 389 571 422 534C455 510 486 515 514 524" class="ink"/>
+<path d="M320 494V652M110 626H535" class="fine"/>
+<text x="125" y="600" class="s">Depression</text><text x="427" y="570" class="s">Potentiation</text><text x="511" y="649" class="s">Δt</text><text x="77" y="510" class="s">Δw</text><text x="320" y="674" class="s" text-anchor="middle">Δt = tpost − tpre</text>
+<path d="M620 410Q630 400 645 402H1133Q1147 404 1151 418V679H620Z" fill="#fffefa" stroke="#c6c9c7" stroke-width="1.5"/>
+<text x="648" y="447" class="l">3 · Three-factor learning abstraction</text>
+<path d="M672 490Q680 480 693 482H1075Q1088 484 1091 498V566Q1088 578 1075 578H693Q677 576 672 564Z" fill="#e4edf4" stroke="#667f96" stroke-width="1.5"/>
+<text x="880" y="526" class="math" text-anchor="middle">Δw ∝ eᵢⱼ(t) × m(t)</text><text x="880" y="553" class="s" text-anchor="middle">eligibility trace × modulatory signal</text>
+<text x="650" y="617" class="s">Candidate abstraction for delayed feedback.</text><text x="650" y="643" class="s">Not a universal law of biological plasticity.</text>
+</svg>

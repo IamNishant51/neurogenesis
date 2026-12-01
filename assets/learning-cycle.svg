@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" role="img" aria-labelledby="t d">
+<title id="t">NeuroGenesis experience-driven learning cycle</title><desc id="d">Six linked stages: observe, predict, act, learn, replay and adapt.</desc>
+<defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="none" stroke="#263a4e" stroke-width="1.5"/></marker><style>.ln{fill:none;stroke:#263a4e;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.h{font:700 31px Georgia,serif;fill:#23364a}.l{font:700 22px Arial,sans-serif;fill:#23364a}.s{font:16px Arial,sans-serif;fill:#56687a}</style></defs>
+<rect width="1200" height="600" fill="#fbfaf6"/><text x="52" y="58" class="h">Experience-driven learning cycle</text><text x="54" y="87" class="s">A proposed experimental loop · each mechanism can be independently enabled, disabled and measured</text>
+<path d="M470 225Q600 180 730 225L755 365Q600 415 445 365Z" fill="#f3f0e9" stroke="#c6c1b7" stroke-width="1.5"/>
+<g class="ln"><circle cx="600" cy="282" r="27" fill="#e1ebf2"/><circle cx="548" cy="333" r="14" fill="#f2e4c9"/><circle cx="652" cy="333" r="14" fill="#eadbd7"/><path d="M580 301L557 322M620 301L643 322M548 347L600 367L652 347"/></g>
+<text x="600" y="405" text-anchor="middle" class="l">Learner state</text><text x="600" y="430" text-anchor="middle" class="s">model · memory · confidence · current goal</text>
+<g stroke="#263a4e" stroke-width="2" stroke-linejoin="round">
+<path d="M460 125Q470 115 484 117H715Q730 119 734 132V188Q730 201 715 202H484Q467 200 460 188Z" fill="#e2ebf2"/>
+<path d="M820 237Q830 227 844 229H1050Q1065 231 1068 244V300Q1065 313 1050 314H844Q827 312 820 300Z" fill="#f3e7cb"/>
+<path d="M820 404Q830 394 844 396H1050Q1065 398 1068 411V467Q1065 480 1050 481H844Q827 479 820 467Z" fill="#efdfda"/>
+<path d="M460 404Q470 394 484 396H715Q730 398 734 411V467Q730 480 715 481H484Q467 479 460 467Z" fill="#e2eadf"/>
+<path d="M130 237Q140 227 154 229H360Q375 231 378 244V300Q375 313 360 314H154Q137 312 130 300Z" fill="#e9e3ef"/>
+<path d="M130 75Q140 65 154 67H360Q375 69 378 82V138Q375 151 360 152H154Q137 150 130 138Z" fill="#e2eadf"/>
+</g>
+<g class="l" text-anchor="middle"><text x="600" y="153">1 · Observe</text><text x="944" y="266">2 · Predict</text><text x="944" y="433">3 · Act</text><text x="600" y="433">4 · Learn</text><text x="254" y="266">5 · Replay</text><text x="254" y="104">6 · Adapt</text></g>
+<g class="s" text-anchor="middle"><text x="600" y="178">Receive state and feedback</text><text x="944" y="291">Forecast next state / outcome</text><text x="944" y="458">Choose a bounded action</text><text x="600" y="458">Update from error and feedback</text><text x="254" y="291">Revisit eligible experience</text><text x="254" y="129">Adjust approved learning strategy</text></g>
+<path d="M735 160C795 160 860 194 916 225" class="ln" marker-end="url(#a)"/><path d="M944 315V388" class="ln" marker-end="url(#a)"/><path d="M817 452C780 535 730 535 686 485" class="ln" marker-end="url(#a)"/><path d="M459 452C410 452 400 413 380 350" class="ln" marker-end="url(#a)"/><path d="M254 228V168" class="ln" marker-end="url(#a)"/><path d="M380 110C410 75 431 84 458 115" class="ln" marker-end="url(#a)"/>
+<text x="600" y="552" class="s" text-anchor="middle">Prediction error is not automatically curiosity: noise, reward, uncertainty and learning progress are measured separately.</text>
+</svg>

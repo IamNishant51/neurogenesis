@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="460" viewBox="0 0 1200 460" role="img" aria-labelledby="t d">
+<title id="t">NeuroGenesis research roadmap</title><desc id="d">Eight sequential research milestones M0 to M7.</desc>
+<defs><style>.line{stroke:#30465c;stroke-width:3;fill:none;stroke-linecap:round}.h{font:700 31px Georgia,serif;fill:#23364a}.m{font:700 18px Arial,sans-serif;fill:#23364a}.s{font:15px Arial,sans-serif;fill:#5a6a7a}.dot{stroke:#30465c;stroke-width:2.5}</style></defs>
+<rect width="1200" height="460" fill="#fbfaf6"/><text x="52" y="58" class="h">Research roadmap</text><text x="54" y="86" class="s">Sequential research gates · advance only when evidence and acceptance criteria are recorded</text>
+<path d="M88 211C260 205 410 218 560 211S875 207 1114 211" class="line"/><path d="M1098 199L1118 211L1098 223" class="line"/>
+<g><circle cx="105" cy="211" r="18" fill="#e2ebf2" class="dot"/><text x="105" y="217" text-anchor="middle" class="m">0</text><circle cx="247" cy="211" r="18" fill="#e2ebf2" class="dot"/><text x="247" y="217" text-anchor="middle" class="m">1</text><circle cx="389" cy="211" r="18" fill="#f2e6ca" class="dot"/><text x="389" y="217" text-anchor="middle" class="m">2</text><circle cx="531" cy="211" r="18" fill="#f2e6ca" class="dot"/><text x="531" y="217" text-anchor="middle" class="m">3</text><circle cx="673" cy="211" r="18" fill="#eddfdb" class="dot"/><text x="673" y="217" text-anchor="middle" class="m">4</text><circle cx="815" cy="211" r="18" fill="#e2eadf" class="dot"/><text x="815" y="217" text-anchor="middle" class="m">5</text><circle cx="957" cy="211" r="18" fill="#e2eadf" class="dot"/><text x="957" y="217" text-anchor="middle" class="m">6</text><circle cx="1099" cy="211" r="18" fill="#e8e2ee" class="dot"/><text x="1099" y="217" text-anchor="middle" class="m">7</text></g>
+<g stroke="#9aa7b0" stroke-width="1.5"><path d="M105 233V264M247 233V264M389 233V264M531 233V264M673 233V264M815 233V264M957 233V264M1099 233V264"/></g>
+<g text-anchor="middle">
+<text x="105" y="293" class="m">M0 · Baseline</text><text x="105" y="316" class="s">Simulation and</text><text x="105" y="337" class="s">reproducibility</text>
+<text x="247" y="293" class="m">M1 · Minimal SNN</text><text x="247" y="316" class="s">LIF dynamics</text><text x="247" y="337" class="s">and diagnostics</text>
+<text x="389" y="293" class="m">M2 · Plasticity</text><text x="389" y="316" class="s">Fixed, STDP and</text><text x="389" y="337" class="s">reward-modulated</text>
+<text x="531" y="293" class="m">M3 · Prediction</text><text x="531" y="316" class="s">Curiosity and</text><text x="531" y="337" class="s">exploration tests</text>
+<text x="673" y="293" class="m">M4 · Memory</text><text x="673" y="316" class="s">Replay, retention</text><text x="673" y="337" class="s">and forgetting</text>
+<text x="815" y="293" class="m">M5 · Meta-learning</text><text x="815" y="316" class="s">Adaptive rules and</text><text x="815" y="337" class="s">generated tasks</text>
+<text x="957" y="293" class="m">M6 · Neuroscience</text><text x="957" y="316" class="s">One reviewed data</text><text x="957" y="337" class="s">pilot and validation</text>
+<text x="1099" y="293" class="m">M7 · Evolution</text><text x="1099" y="316" class="s">Isolated candidates</text><text x="1099" y="337" class="s">and rollback</text>
+</g>
+<path d="M76 385Q84 375 98 377H1104Q1118 379 1122 392V433H76Z" fill="#f1eee7" stroke="#c9c2b7" stroke-width="1.4"/><text x="102" y="403" class="m">Exit rule</text><text x="207" y="403" class="s">No milestone is complete until tests, experiment artifacts, limitations and acceptance evidence are committed.</text>
+</svg>
