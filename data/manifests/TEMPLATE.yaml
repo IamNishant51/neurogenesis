@@ -1,0 +1,20 @@
+schema_version: 1
+source_name: ""
+source_url: ""
+dataset_title: ""
+accession_or_persistent_id: ""
+version: ""
+retrieved_at_utc: ""
+species: "unknown"
+brain_region: "unknown"
+modality: "unknown"
+experiment_or_task: "unknown"
+license_spdx: "unknown"
+license_url: ""
+data_use_terms_url: ""
+access_requirements: []
+redistribution_allowed: false
+raw_data_location: "external path; never commit raw data"
+checksums: []
+source_paper_doi: ""
+notes: ""
