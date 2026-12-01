@@ -4,6 +4,7 @@ from neurogenesis.config.load import load_config
 from neurogenesis.config.schema import (
     EnvironmentConfig,
     ExperimentConfig,
+    ExplorationConfig,
     LearnerConfig,
     PlasticityConfig,
     PredictionConfig,
@@ -14,6 +15,7 @@ from neurogenesis.config.schema import (
 __all__ = [
     "EnvironmentConfig",
     "ExperimentConfig",
+    "ExplorationConfig",
     "LearnerConfig",
     "PlasticityConfig",
     "PredictionConfig",

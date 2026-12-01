@@ -45,6 +45,9 @@ class RunSummary:
     spike_train_digest: str | None = None
     heldout_val_prediction_mse: float | None = None
     heldout_test_prediction_mse: float | None = None
+    mean_intrinsic_reward: float = 0.0
+    total_intrinsic_reward: float = 0.0
+    state_coverage: float = 0.0
 
 
 def collect_split_transitions(
@@ -158,6 +161,8 @@ def run_experiment(
 
     episode_rows: list[dict[str, Any]] = []
     transition_hasher = hashlib.sha256()
+    visited_coords: set[tuple[int, int]] = set()
+    total_intrinsic_reward = 0.0
 
     try:
         with StructuredLogger(artifact_dir / "logs" / "events.jsonl") as logger:
@@ -171,8 +176,10 @@ def run_experiment(
             )
             for ep in range(config.episodes):
                 obs = env.reset()
+                visited_coords.add(env.position)
                 learner.reset_episode()
                 ep_return = 0.0
+                ep_intrinsic = 0.0
                 ep_steps = 0
                 td_sum = 0.0
                 reached_goal = False
@@ -180,6 +187,7 @@ def run_experiment(
                 while True:
                     action = learner.act(obs)
                     step = env.step(action)
+                    visited_coords.add(env.position)
                     td_err = (
                         learner.observe(
                             obs,
@@ -191,6 +199,8 @@ def run_experiment(
                         if allow_learning
                         else 0.0
                     )
+                    if allow_learning:
+                        ep_intrinsic += float(getattr(learner, "last_intrinsic_reward", 0.0))
                     if diag_recorder is not None:
                         diag_recorder.record_step()
                     transition_payload = json.dumps(
@@ -217,11 +227,13 @@ def run_experiment(
                     if step.terminated or step.truncated:
                         break
 
+                total_intrinsic_reward += ep_intrinsic
                 mean_td = td_sum / ep_steps if ep_steps > 0 else 0.0
                 row: dict[str, Any] = {
                     "episode": ep,
                     "steps": ep_steps,
                     "total_return": round(ep_return, 6),
+                    "intrinsic_return": round(ep_intrinsic, 6),
                     "reached_goal": int(reached_goal),
                     "mean_td_error": round(mean_td, 6),
                 }
@@ -234,6 +246,18 @@ def run_experiment(
             completion_rate = sum(r["reached_goal"] for r in episode_rows) / len(episode_rows)
             mean_steps = sum(r["steps"] for r in episode_rows) / len(episode_rows)
             total_steps = sum(r["steps"] for r in episode_rows)
+            mean_intrinsic_reward = total_intrinsic_reward / total_steps if total_steps > 0 else 0.0
+            reachable_cells = config.environment.width * config.environment.height - len(
+                config.environment.obstacles
+            )
+            state_coverage = len(visited_coords) / reachable_cells if reachable_cells > 0 else 0.0
+            exploration_strategy = str(
+                getattr(
+                    learner,
+                    "exploration_strategy",
+                    "random" if config.learner.kind == "random" else "reward_only",
+                )
+            )
             transition_digest = transition_hasher.hexdigest()
             spike_train_digest = (
                 diag_recorder.write_artifacts(
@@ -261,11 +285,16 @@ def run_experiment(
                 "seed": config.seed,
                 "split": config.split,
                 "learner": config.learner.kind,
+                "exploration_strategy": exploration_strategy,
                 "episodes": config.episodes,
                 "total_steps": total_steps,
                 "mean_return": round(mean_return, 6),
                 "completion_rate": round(completion_rate, 6),
                 "mean_steps": round(mean_steps, 6),
+                "mean_intrinsic_reward": round(mean_intrinsic_reward, 6),
+                "total_intrinsic_reward": round(total_intrinsic_reward, 6),
+                "unique_states_visited": len(visited_coords),
+                "state_coverage": round(state_coverage, 6),
                 "transition_digest": transition_digest,
                 **heldout_metrics,
             }
@@ -285,6 +314,7 @@ def run_experiment(
                         "episode",
                         "steps",
                         "total_return",
+                        "intrinsic_return",
                         "reached_goal",
                         "mean_td_error",
                     ],
@@ -317,4 +347,7 @@ def run_experiment(
         spike_train_digest=spike_train_digest,
         heldout_val_prediction_mse=heldout_metrics.get("heldout_val_prediction_mse"),
         heldout_test_prediction_mse=heldout_metrics.get("heldout_test_prediction_mse"),
+        mean_intrinsic_reward=round(mean_intrinsic_reward, 6),
+        total_intrinsic_reward=round(total_intrinsic_reward, 6),
+        state_coverage=round(state_coverage, 6),
     )

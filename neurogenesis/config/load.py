@@ -10,6 +10,7 @@ import yaml
 from neurogenesis.config.schema import (
     EnvironmentConfig,
     ExperimentConfig,
+    ExplorationConfig,
     LearnerConfig,
     PlasticityConfig,
     PredictionConfig,
@@ -60,6 +61,10 @@ def load_config(path: str | Path) -> ExperimentConfig:
         if not isinstance(learner_kwargs["prediction"], dict):
             raise ValueError("learner.prediction section must be a mapping.")
         learner_kwargs["prediction"] = PredictionConfig(**learner_kwargs["prediction"])
+    if "exploration" in learner_kwargs and learner_kwargs["exploration"] is not None:
+        if not isinstance(learner_kwargs["exploration"], dict):
+            raise ValueError("learner.exploration section must be a mapping.")
+        learner_kwargs["exploration"] = ExplorationConfig(**learner_kwargs["exploration"])
 
     return ExperimentConfig(
         schema_version=int(raw.get("schema_version", 1)),

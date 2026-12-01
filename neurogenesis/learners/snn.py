@@ -11,7 +11,13 @@ from typing import Any
 import torch
 from torch import Tensor, nn
 
-from neurogenesis.config.schema import PlasticityConfig, PredictionConfig, SNNConfig
+from neurogenesis.config.schema import (
+    ExplorationConfig,
+    PlasticityConfig,
+    PredictionConfig,
+    SNNConfig,
+)
+from neurogenesis.learners.exploration import ExplorationStrategy, build_exploration_strategy
 from neurogenesis.learners.lif import LIFCell, LIFConfig
 from neurogenesis.learners.plasticity import (
     LocalPlasticityStrategy,
@@ -179,6 +185,7 @@ class SNNQLearner:
         snn_config: SNNConfig | None = None,
         plasticity_config: PlasticityConfig | None = None,
         prediction_config: PredictionConfig | None = None,
+        exploration_config: ExplorationConfig | None = None,
         learning_rate: float = 0.01,
         discount: float = 0.95,
         epsilon: float = 0.1,
@@ -191,19 +198,32 @@ class SNNQLearner:
         self.discount = discount
         self.epsilon = epsilon
         self.plasticity_config = plasticity_config
-        self.prediction_config = prediction_config
+        self.exploration_config = exploration_config
+        self._exploration: ExplorationStrategy = build_exploration_strategy(exploration_config)
+        resolved_prediction = (
+            prediction_config
+            if prediction_config is not None
+            else (
+                PredictionConfig()
+                if exploration_config is not None
+                and exploration_config.strategy == "prediction_error"
+                else None
+            )
+        )
+        self.prediction_config = resolved_prediction
         self.predictor: NextStatePredictor | None = (
             NextStatePredictor(
                 state_dim=observation_dim,
                 action_count=action_count,
                 obs_dim=observation_dim,
-                config=prediction_config,
+                config=resolved_prediction,
                 seed=seed,
             )
-            if prediction_config is not None
+            if resolved_prediction is not None
             else None
         )
         self._last_prediction_error: float = 0.0
+        self._last_intrinsic_reward: float = 0.0
         self._in_plasticity: LocalPlasticityStrategy | None = None
         self._out_plasticity: LocalPlasticityStrategy | None = None
         self.plasticity_rule: str
@@ -250,11 +270,13 @@ class SNNQLearner:
             self._in_plasticity.reset()
         if self._out_plasticity is not None:
             self._out_plasticity.reset()
+        self._exploration.reset_episode()
         self._pre_act_state = None
         self._post_act_state = None
         self._last_forward = None
         self._last_update_norm = 0.0
         self._last_prediction_error = 0.0
+        self._last_intrinsic_reward = 0.0
 
     def act(self, observation: Observation) -> int:
         obs_t = torch.tensor(observation, dtype=torch.float32)
@@ -270,13 +292,7 @@ class SNNQLearner:
         )
         self._last_forward = res
         self._last_update_norm = 0.0
-
-        if self._rng.random() < self.epsilon:
-            return self._rng.randrange(self.action_count)
-        q_values = res.readout.tolist()
-        best_val = max(q_values)
-        best_actions = [idx for idx, val in enumerate(q_values) if val == best_val]
-        return self._rng.choice(best_actions)
+        return self._exploration.select_action(res.readout.tolist(), self.epsilon, self._rng)
 
     def observe(
         self,
@@ -288,11 +304,17 @@ class SNNQLearner:
     ) -> float:
         obs_t = torch.tensor(observation, dtype=torch.float32)
         next_obs_t = torch.tensor(next_observation, dtype=torch.float32)
-        self._last_prediction_error = (
-            self.predictor.update(obs_t, action, next_obs_t, split="train")
-            if self.predictor is not None
-            else 0.0
-        )
+        if self.predictor is not None:
+            self._last_prediction_error = self.predictor.update(
+                obs_t, action, next_obs_t, split="train"
+            )
+            self._last_intrinsic_reward = self._exploration.compute_intrinsic_reward(
+                self._last_prediction_error
+            )
+        else:
+            self._last_prediction_error = 0.0
+            self._last_intrinsic_reward = self._exploration.compute_intrinsic_reward(None)
+        effective_reward = float(reward) + self._last_intrinsic_reward
         with torch.no_grad():
             if terminated:
                 next_max = 0.0
@@ -301,7 +323,7 @@ class SNNQLearner:
                     next_obs_t, initial_state=self._post_act_state, persist_state=False
                 )
                 next_max = float(next_res.readout.max().item())
-            target = reward + self.discount * next_max
+            target = effective_reward + self.discount * next_max
 
         if not self.trainable or self._optimizer is None:
             with torch.no_grad():
@@ -339,7 +361,7 @@ class SNNQLearner:
                     modulator = (
                         td_signed
                         if self.plasticity_config.modulator_mode == "rpe"
-                        else float(reward)
+                        else effective_reward
                     )
                     d_in = self._in_plasticity.apply(
                         self.network.fc_in.weight,
@@ -381,6 +403,21 @@ class SNNQLearner:
     def is_plastic(self) -> bool:
         """Whether weights may update during learning."""
         return self.plasticity_rule != "fixed"
+
+    @property
+    def exploration_strategy(self) -> str:
+        """Active exploration/motivation condition name."""
+        return self._exploration.kind
+
+    @property
+    def last_intrinsic_reward(self) -> float:
+        """Intrinsic bonus computed on the most recent observe() step."""
+        return self._last_intrinsic_reward
+
+    @property
+    def last_prediction_error(self) -> float:
+        """Pre-update prediction MSE from the most recent observe() step."""
+        return self._last_prediction_error
 
     def last_step_trace(self) -> tuple[Tensor, Tensor, float] | None:
         """Return `(spikes, membranes_mv, last_update_norm)` from the most recent step."""
@@ -436,6 +473,10 @@ class SNNQLearner:
             "prediction_config": asdict(self.prediction_config)
             if self.prediction_config is not None
             else None,
+            "exploration_config": asdict(self.exploration_config)
+            if self.exploration_config is not None
+            else None,
+            "exploration_state": self._exploration.state_dict(),
             "in_plasticity_state": self._in_plasticity.state_dict()
             if self._in_plasticity is not None
             else None,
@@ -467,6 +508,7 @@ class SNNQLearner:
             raise ValueError(f"Unsupported learner checkpoint version: {payload['schema_version']}")
         plasticity_raw = payload.get("plasticity_config")
         prediction_raw = payload.get("prediction_config")
+        exploration_raw = payload.get("exploration_config")
         learner = cls(
             observation_dim=int(payload["observation_dim"]),
             action_count=int(payload["action_count"]),
@@ -477,11 +519,16 @@ class SNNQLearner:
             prediction_config=PredictionConfig(**prediction_raw)
             if prediction_raw is not None
             else None,
+            exploration_config=ExplorationConfig(**exploration_raw)
+            if exploration_raw is not None
+            else None,
             learning_rate=float(payload["learning_rate"]),
             discount=float(payload["discount"]),
             epsilon=float(payload["epsilon"]),
             trainable=bool(payload["trainable"]),
         )
+        if payload.get("exploration_state") is not None:
+            learner._exploration.load_state_dict(payload["exploration_state"])
         state_dict = payload["network_state_dict"]
         learner.network.lif.reset_state(batch_size=int(state_dict["lif.membrane_mv"].shape[0]))
         learner.network.load_state_dict(state_dict)

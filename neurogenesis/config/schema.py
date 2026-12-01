@@ -19,6 +19,24 @@ LearnerKind = Literal[
 ]
 PlasticityRule = Literal["fixed", "stdp", "rstdp"]
 ModulatorMode = Literal["rpe", "reward"]
+ExplorationKind = Literal["random", "reward_only", "prediction_error"]
+
+
+@dataclass(frozen=True)
+class ExplorationConfig:
+    """Typed exploration and intrinsic-reward configuration."""
+
+    strategy: ExplorationKind = "reward_only"
+    intrinsic_scale: float = 0.2  # beta weighting on prediction signal
+    intrinsic_max: float = 0.1  # hard cap r_max on per-step intrinsic reward
+
+    def __post_init__(self) -> None:
+        if self.strategy not in ("random", "reward_only", "prediction_error"):
+            raise ValueError(f"Unsupported exploration strategy: {self.strategy!r}")
+        if self.intrinsic_scale < 0.0:
+            raise ValueError("intrinsic_scale must be >= 0.")
+        if self.intrinsic_max < 0.0:
+            raise ValueError("intrinsic_max must be >= 0.")
 
 
 @dataclass(frozen=True)
@@ -168,6 +186,7 @@ class LearnerConfig:
     snn: SNNConfig | None = None
     plasticity: PlasticityConfig | None = None
     prediction: PredictionConfig | None = None
+    exploration: ExplorationConfig | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in (
