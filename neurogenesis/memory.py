@@ -7,7 +7,7 @@ import random
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from neurogenesis.config.schema import MemoryConfig, SplitName
+from neurogenesis.config.schema import MemoryConfig, ReplayPolicy, SplitName
 
 CURRENT_MEMORY_SCHEMA_VERSION = 2
 SUPPORTED_ENV_VERSION = "gridworld-v1"
@@ -119,6 +119,10 @@ def disabled_memory_stats() -> dict[str, Any]:
         "total_seen": 0,
         "evicted_count": 0,
         "eviction_policy": None,
+        "replay_policy": None,
+        "replay_steps_per_env_step": 0,
+        "total_replay_steps": 0,
+        "replay_ratio": 0.0,
         "bytes_stored": 0,
         "migrated_count": 0,
     }
@@ -198,6 +202,10 @@ class EpisodicMemory:
             "total_seen": self._total_seen,
             "evicted_count": self._evicted_count,
             "eviction_policy": self.config.eviction_policy,
+            "replay_policy": self.config.replay_policy,
+            "replay_steps_per_env_step": self.config.replay_steps,
+            "total_replay_steps": 0,
+            "replay_ratio": 0.0,
             "bytes_stored": self.bytes_stored(),
             "migrated_count": self._migrated_count,
         }
@@ -253,3 +261,47 @@ class EpisodicMemory:
         mem._evicted_count = int(payload.get("evicted_count", 0))
         mem._migrated_count = migrated_total
         return mem
+
+
+class ReplaySampler:
+    """Deterministic replay sampler enforcing training-split isolation.
+
+    Sampling policies:
+    - ``uniform``: uniform sampling with replacement across stored training transitions.
+    - ``task_balanced``: draws a ``task_id`` uniformly from present tasks (sorted deterministically)
+      and then samples one training transition uniformly from that task's subset.
+    """
+
+    def __init__(self, policy: ReplayPolicy = "uniform", *, seed: int = 0) -> None:
+        if policy not in ("uniform", "task_balanced"):
+            raise ValueError(f"Unsupported replay policy: {policy!r}")
+        self.policy = policy
+        self.seed = seed
+        self._rng = random.Random(seed)
+
+    def sample(self, memory: EpisodicMemory, batch_size: int) -> list[MemoryRecord]:
+        """Draw `batch_size` training records deterministically; reject non-train records."""
+        if batch_size < 0:
+            raise ValueError("batch_size must be >= 0.")
+        records = memory.records
+        if not records or batch_size == 0:
+            return []
+        for rec in records:
+            if rec.split != "train":
+                raise ValueError(
+                    f"Replay split-isolation violation: encountered split={rec.split!r}."
+                )
+
+        if self.policy == "uniform":
+            return [records[self._rng.randrange(len(records))] for _ in range(batch_size)]
+
+        buckets: dict[str, list[MemoryRecord]] = {}
+        for rec in records:
+            buckets.setdefault(rec.task_id, []).append(rec)
+        task_ids = sorted(buckets)
+        sampled: list[MemoryRecord] = []
+        for _ in range(batch_size):
+            task = task_ids[self._rng.randrange(len(task_ids))]
+            task_records = buckets[task]
+            sampled.append(task_records[self._rng.randrange(len(task_records))])
+        return sampled

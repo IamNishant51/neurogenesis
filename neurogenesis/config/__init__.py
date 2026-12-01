@@ -11,6 +11,7 @@ from neurogenesis.config.schema import (
     MemoryConfig,
     PlasticityConfig,
     PredictionConfig,
+    ReplayPolicy,
     SNNConfig,
     SplitName,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "MemoryConfig",
     "PlasticityConfig",
     "PredictionConfig",
+    "ReplayPolicy",
     "SNNConfig",
     "SplitName",
     "load_config",

@@ -22,13 +22,14 @@ from neurogenesis.experiments.manifest import (
     file_sha256,
 )
 from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
-from neurogenesis.learners.baselines import build_learner
+from neurogenesis.learners.baselines import Policy, build_learner
 from neurogenesis.learners.prediction import NextStatePredictor, Transition
 from neurogenesis.learners.snn import SNNQLearner
 from neurogenesis.memory import (
     SUPPORTED_ENV_VERSION,
     EpisodicMemory,
     MemoryRecord,
+    ReplaySampler,
     disabled_memory_stats,
 )
 
@@ -57,6 +58,26 @@ class RunSummary:
     distractor_visit_rate: float = 0.0
     memory_count: int = 0
     memory_bytes_stored: int = 0
+    replay_steps: int = 0
+
+
+def _apply_replay_transition(learner: Policy, record: MemoryRecord) -> float:
+    """Apply a single replay update without perturbing online episode state."""
+    if isinstance(learner, SNNQLearner):
+        return learner.observe_replay(
+            record.observation,
+            record.action,
+            record.reward,
+            record.next_observation,
+            record.terminated,
+        )
+    return learner.observe(
+        record.observation,
+        record.action,
+        record.reward,
+        record.next_observation,
+        record.terminated,
+    )
 
 
 def collect_split_transitions(
@@ -175,7 +196,18 @@ def run_experiment(
         if allow_learning and config.learner.memory is not None
         else None
     )
+    replay_sampler = (
+        ReplaySampler(
+            config.learner.memory.replay_policy,
+            seed=derive_seed(config.seed, config.split, "replay"),
+        )
+        if allow_learning
+        and config.learner.memory is not None
+        and config.learner.memory.replay_steps > 0
+        else None
+    )
     global_step = 0
+    total_replay_steps = 0
 
     episode_rows: list[dict[str, Any]] = []
     transition_hasher = hashlib.sha256()
@@ -245,6 +277,12 @@ def run_experiment(
                                     checkpoint_ref=f"episode:{ep}",
                                 )
                             )
+                            if replay_sampler is not None and config.learner.memory is not None:
+                                for replay_rec in replay_sampler.sample(
+                                    memory, config.learner.memory.replay_steps
+                                ):
+                                    _apply_replay_transition(learner, replay_rec)
+                                    total_replay_steps += 1
                     global_step += 1
                     if diag_recorder is not None:
                         diag_recorder.record_step()
@@ -337,6 +375,11 @@ def run_experiment(
                 else {}
             )
             memory_stats = memory.stats() if memory is not None else disabled_memory_stats()
+            if memory is not None:
+                memory_stats["total_replay_steps"] = total_replay_steps
+                memory_stats["replay_ratio"] = (
+                    round(total_replay_steps / total_steps, 6) if total_steps > 0 else 0.0
+                )
 
             metrics: dict[str, Any] = {
                 "experiment_id": config.experiment_id,
@@ -415,4 +458,5 @@ def run_experiment(
         distractor_visit_rate=round(distractor_visit_rate, 6),
         memory_count=int(memory_stats["count"]),
         memory_bytes_stored=int(memory_stats["bytes_stored"]),
+        replay_steps=total_replay_steps,
     )

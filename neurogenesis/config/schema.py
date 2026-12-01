@@ -21,20 +21,27 @@ PlasticityRule = Literal["fixed", "stdp", "rstdp"]
 ModulatorMode = Literal["rpe", "reward"]
 ExplorationKind = Literal["random", "reward_only", "prediction_error", "learning_progress"]
 EvictionPolicy = Literal["fifo", "reservoir"]
+ReplayPolicy = Literal["uniform", "task_balanced"]
 
 
 @dataclass(frozen=True)
 class MemoryConfig:
-    """Typed configuration for bounded episodic memory and eviction policy."""
+    """Typed configuration for bounded episodic memory, eviction, and replay schedule."""
 
     capacity: int = 512  # maximum stored transition records
     eviction_policy: EvictionPolicy = "fifo"
+    replay_policy: ReplayPolicy = "uniform"
+    replay_steps: int = 0  # replay transitions sampled per online training step (0 disables replay)
 
     def __post_init__(self) -> None:
         if self.capacity < 1:
             raise ValueError("memory capacity must be >= 1.")
         if self.eviction_policy not in ("fifo", "reservoir"):
             raise ValueError(f"Unsupported eviction_policy: {self.eviction_policy!r}")
+        if self.replay_policy not in ("uniform", "task_balanced"):
+            raise ValueError(f"Unsupported replay_policy: {self.replay_policy!r}")
+        if self.replay_steps < 0:
+            raise ValueError("replay_steps must be >= 0.")
 
 
 @dataclass(frozen=True)
