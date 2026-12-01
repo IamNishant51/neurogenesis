@@ -12,7 +12,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 - [x] T005 Implement random policy and a simple tabular/linear or rate-network baseline. (`neurogenesis/learners/`)
 - [x] T006 Add unit, integration, scientific-invariant and smoke tests. (`tests/`)
 - [x] T007 Add CI for formatting, lint, type checks and tests. (`.github/workflows/ci.yml`)
-- [ ] T008 Demonstrate a repeatable smoke run and produce an artifact bundle.
+- [x] T008 Demonstrate a repeatable smoke run and produce an artifact bundle. (`configs/experiments/smoke.yaml`, `neurogenesis/cli/main.py`, `neurogenesis/experiments/runner.py`)
 
 ## M1 — Minimal SNN
 
