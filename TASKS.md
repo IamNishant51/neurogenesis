@@ -4,7 +4,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 ## M0 — Reproducible research skeleton
 
-- [ ] T000 Read all mandatory documents and report a one-page implementation plan; no code changes in this task.
+- [x] T000 Read all mandatory documents and report a one-page implementation plan; no code changes in this task. (`implementation/M0_PLAN.md`)
 - [ ] T001 Inspect available Python, GPU, OS and package tooling; record versions without exposing secrets.
 - [ ] T002 Initialize a `uv` Python project with an importable `neurogenesis` package and dev dependencies.
 - [ ] T003 Add config schema, run manifest schema, seed utility and structured logger.
