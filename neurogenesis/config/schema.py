@@ -20,6 +20,21 @@ LearnerKind = Literal[
 PlasticityRule = Literal["fixed", "stdp", "rstdp"]
 ModulatorMode = Literal["rpe", "reward"]
 ExplorationKind = Literal["random", "reward_only", "prediction_error", "learning_progress"]
+EvictionPolicy = Literal["fifo", "reservoir"]
+
+
+@dataclass(frozen=True)
+class MemoryConfig:
+    """Typed configuration for bounded episodic memory and eviction policy."""
+
+    capacity: int = 512  # maximum stored transition records
+    eviction_policy: EvictionPolicy = "fifo"
+
+    def __post_init__(self) -> None:
+        if self.capacity < 1:
+            raise ValueError("memory capacity must be >= 1.")
+        if self.eviction_policy not in ("fifo", "reservoir"):
+            raise ValueError(f"Unsupported eviction_policy: {self.eviction_policy!r}")
 
 
 @dataclass(frozen=True)
@@ -210,6 +225,7 @@ class LearnerConfig:
     plasticity: PlasticityConfig | None = None
     prediction: PredictionConfig | None = None
     exploration: ExplorationConfig | None = None
+    memory: MemoryConfig | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in (

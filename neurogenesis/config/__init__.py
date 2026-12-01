@@ -3,10 +3,12 @@
 from neurogenesis.config.load import load_config
 from neurogenesis.config.schema import (
     EnvironmentConfig,
+    EvictionPolicy,
     ExperimentConfig,
     ExplorationConfig,
     ExplorationKind,
     LearnerConfig,
+    MemoryConfig,
     PlasticityConfig,
     PredictionConfig,
     SNNConfig,
@@ -15,10 +17,12 @@ from neurogenesis.config.schema import (
 
 __all__ = [
     "EnvironmentConfig",
+    "EvictionPolicy",
     "ExperimentConfig",
     "ExplorationConfig",
     "ExplorationKind",
     "LearnerConfig",
+    "MemoryConfig",
     "PlasticityConfig",
     "PredictionConfig",
     "SNNConfig",

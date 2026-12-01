@@ -25,6 +25,12 @@ from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
 from neurogenesis.learners.baselines import build_learner
 from neurogenesis.learners.prediction import NextStatePredictor, Transition
 from neurogenesis.learners.snn import SNNQLearner
+from neurogenesis.memory import (
+    SUPPORTED_ENV_VERSION,
+    EpisodicMemory,
+    MemoryRecord,
+    disabled_memory_stats,
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +55,8 @@ class RunSummary:
     total_intrinsic_reward: float = 0.0
     state_coverage: float = 0.0
     distractor_visit_rate: float = 0.0
+    memory_count: int = 0
+    memory_bytes_stored: int = 0
 
 
 def collect_split_transitions(
@@ -159,6 +167,15 @@ def run_experiment(
     )
     diag_recorder = SNNDiagnosticsRecorder(learner) if isinstance(learner, SNNQLearner) else None
     allow_learning = config.split == "train"
+    memory = (
+        EpisodicMemory(
+            config.learner.memory,
+            seed=derive_seed(config.seed, config.split, "memory"),
+        )
+        if allow_learning and config.learner.memory is not None
+        else None
+    )
+    global_step = 0
 
     episode_rows: list[dict[str, Any]] = []
     transition_hasher = hashlib.sha256()
@@ -212,6 +229,23 @@ def run_experiment(
                         if step_int < -1e-9 or step_int > intrinsic_cap + 1e-9:
                             intrinsic_cap_violations += 1
                         ep_intrinsic += step_int
+                        if memory is not None:
+                            memory.append(
+                                MemoryRecord(
+                                    task_id=config.experiment_id,
+                                    env_version=SUPPORTED_ENV_VERSION,
+                                    split=config.split,
+                                    seed=config.seed,
+                                    step_index=global_step,
+                                    observation=obs,
+                                    action=action,
+                                    reward=step.reward,
+                                    next_observation=step.observation,
+                                    terminated=step.terminated,
+                                    checkpoint_ref=f"episode:{ep}",
+                                )
+                            )
+                    global_step += 1
                     if diag_recorder is not None:
                         diag_recorder.record_step()
                     transition_payload = json.dumps(
@@ -302,6 +336,7 @@ def run_experiment(
                 if isinstance(predictor, NextStatePredictor)
                 else {}
             )
+            memory_stats = memory.stats() if memory is not None else disabled_memory_stats()
 
             metrics: dict[str, Any] = {
                 "experiment_id": config.experiment_id,
@@ -321,6 +356,7 @@ def run_experiment(
                 "state_coverage": round(state_coverage, 6),
                 "distractor_visit_rate": round(distractor_visit_rate, 6),
                 "noise_seeking_diagnostics": noise_seeking_diagnostics,
+                "memory_stats": memory_stats,
                 "transition_digest": transition_digest,
                 **heldout_metrics,
             }
@@ -377,4 +413,6 @@ def run_experiment(
         total_intrinsic_reward=round(total_intrinsic_reward, 6),
         state_coverage=round(state_coverage, 6),
         distractor_visit_rate=round(distractor_visit_rate, 6),
+        memory_count=int(memory_stats["count"]),
+        memory_bytes_stored=int(memory_stats["bytes_stored"]),
     )
