@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NeuroGenesis dataset manifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "source_name",
+    "source_url",
+    "dataset_title",
+    "accession_or_persistent_id",
+    "version",
+    "retrieved_at_utc",
+    "species",
+    "modality",
+    "license_spdx",
+    "license_url",
+    "access_requirements",
+    "redistribution_allowed",
+    "raw_data_location",
+    "checksums"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "source_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "dataset_title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "accession_or_persistent_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "retrieved_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "species": {
+      "type": "string",
+      "minLength": 1
+    },
+    "brain_region": {
+      "type": "string"
+    },
+    "modality": {
+      "type": "string",
+      "minLength": 1
+    },
+    "experiment_or_task": {
+      "type": "string"
+    },
+    "license_spdx": {
+      "type": "string"
+    },
+    "license_url": {
+      "type": "string"
+    },
+    "data_use_terms_url": {
+      "type": "string"
+    },
+    "access_requirements": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "redistribution_allowed": {
+      "type": "boolean"
+    },
+    "raw_data_location": {
+      "type": "string"
+    },
+    "checksums": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "algorithm",
+          "value",
+          "path"
+        ],
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "source_paper_doi": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}
