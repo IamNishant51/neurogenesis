@@ -41,24 +41,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         cfg = replace(cfg, seed=args.seed)
 
     summary = run_experiment(cfg, run_id=args.run_id, repo_root=Path.cwd())
-    print(
-        json.dumps(
-            {
-                "run_id": summary.run_id,
-                "experiment_id": summary.experiment_id,
-                "artifact_dir": str(summary.artifact_dir),
-                "config_hash": summary.config_hash,
-                "seed": summary.seed,
-                "git_commit": summary.git_commit,
-                "episodes": summary.episodes,
-                "mean_return": summary.mean_return,
-                "completion_rate": summary.completion_rate,
-                "mean_steps": summary.mean_steps,
-                "transition_digest": summary.transition_digest,
-            },
-            indent=2,
-        )
-    )
+    payload: dict[str, object] = {
+        "run_id": summary.run_id,
+        "experiment_id": summary.experiment_id,
+        "artifact_dir": str(summary.artifact_dir),
+        "config_hash": summary.config_hash,
+        "seed": summary.seed,
+        "git_commit": summary.git_commit,
+        "episodes": summary.episodes,
+        "mean_return": summary.mean_return,
+        "completion_rate": summary.completion_rate,
+        "mean_steps": summary.mean_steps,
+        "transition_digest": summary.transition_digest,
+    }
+    if summary.spike_train_digest is not None:
+        payload["spike_train_digest"] = summary.spike_train_digest
+    print(json.dumps(payload, indent=2))
     return 0
 
 

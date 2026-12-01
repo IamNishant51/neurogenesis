@@ -275,6 +275,41 @@ class SNNQLearner:
         self._last_update_norm = sq_diff**0.5
         return abs(target - float(q_cur.detach().item()))
 
+    def last_step_trace(self) -> tuple[Tensor, Tensor, float] | None:
+        """Return `(spikes, membranes_mv, last_update_norm)` from the most recent step."""
+        if self._last_forward is None:
+            return None
+        return (
+            self._last_forward.spikes.detach(),
+            self._last_forward.membranes_mv.detach(),
+            self._last_update_norm,
+        )
+
+    def weight_diagnostics(self) -> dict[str, Any]:
+        """Return parameter count and per-tensor weight distribution statistics."""
+        layers: dict[str, dict[str, float | int]] = {}
+        total_sq = 0.0
+        total_params = 0
+        for name, param in self.network.named_parameters():
+            data = param.detach()
+            l2 = float(torch.linalg.vector_norm(data).item())
+            std = float(data.std(unbiased=False).item()) if data.numel() > 1 else 0.0
+            layers[name] = {
+                "count": int(data.numel()),
+                "l2_norm": round(l2, 6),
+                "mean": round(float(data.mean().item()), 6),
+                "std": round(std, 6),
+                "min": round(float(data.min().item()), 6),
+                "max": round(float(data.max().item()), 6),
+            }
+            total_sq += l2 * l2
+            total_params += int(data.numel())
+        return {
+            "parameter_count": total_params,
+            "total_l2_norm": round(total_sq**0.5, 6),
+            "layers": layers,
+        }
+
     def save(self, path: str | Path) -> Path:
         """Serialize learner weights, LIF state, optimizer state, and RNG state."""
         target = Path(path)

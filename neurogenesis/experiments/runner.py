@@ -14,6 +14,7 @@ import yaml
 
 from neurogenesis.config.schema import ExperimentConfig
 from neurogenesis.environments.gridworld import GridWorld
+from neurogenesis.experiments.diagnostics import SNNDiagnosticsRecorder
 from neurogenesis.experiments.manifest import (
     StructuredLogger,
     build_run_manifest,
@@ -21,6 +22,7 @@ from neurogenesis.experiments.manifest import (
 )
 from neurogenesis.experiments.seeds import set_global_seeds
 from neurogenesis.learners.baselines import build_learner
+from neurogenesis.learners.snn import SNNQLearner
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class RunSummary:
     completion_rate: float
     mean_steps: float
     transition_digest: str
+    spike_train_digest: str | None = None
 
 
 def _write_checksums(artifact_dir: Path) -> Path:
@@ -101,6 +104,7 @@ def run_experiment(
         action_count=env.action_count,
         seed=seeds["learner"],
     )
+    diag_recorder = SNNDiagnosticsRecorder(learner) if isinstance(learner, SNNQLearner) else None
     allow_learning = config.split == "train"
 
     episode_rows: list[dict[str, Any]] = []
@@ -138,6 +142,8 @@ def run_experiment(
                         if allow_learning
                         else 0.0
                     )
+                    if diag_recorder is not None:
+                        diag_recorder.record_step()
                     transition_payload = json.dumps(
                         [
                             ep,
@@ -172,12 +178,26 @@ def run_experiment(
                 }
                 episode_rows.append(row)
                 logger.log("episode_finished", **row)
+                if diag_recorder is not None:
+                    diag_recorder.finish_episode(ep)
 
             mean_return = sum(r["total_return"] for r in episode_rows) / len(episode_rows)
             completion_rate = sum(r["reached_goal"] for r in episode_rows) / len(episode_rows)
             mean_steps = sum(r["steps"] for r in episode_rows) / len(episode_rows)
             total_steps = sum(r["steps"] for r in episode_rows)
             transition_digest = transition_hasher.hexdigest()
+            spike_train_digest = (
+                diag_recorder.write_artifacts(
+                    artifact_dir,
+                    experiment_id=config.experiment_id,
+                    run_id=resolved_run_id,
+                    seed=config.seed,
+                    split=config.split,
+                    learner_kind=config.learner.kind,
+                )
+                if diag_recorder is not None
+                else None
+            )
 
             metrics: dict[str, Any] = {
                 "experiment_id": config.experiment_id,
@@ -192,6 +212,8 @@ def run_experiment(
                 "mean_steps": round(mean_steps, 6),
                 "transition_digest": transition_digest,
             }
+            if spike_train_digest is not None:
+                metrics["spike_train_digest"] = spike_train_digest
             (artifact_dir / "metrics.json").write_text(
                 json.dumps(metrics, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8",
@@ -235,4 +257,5 @@ def run_experiment(
         completion_rate=round(completion_rate, 6),
         mean_steps=round(mean_steps, 6),
         transition_digest=transition_digest,
+        spike_train_digest=spike_train_digest,
     )

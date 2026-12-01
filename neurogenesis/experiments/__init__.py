@@ -1,5 +1,9 @@
 """Experiment configuration, seeding, manifest, and runner utilities."""
 
+from neurogenesis.experiments.diagnostics import (
+    DIAGNOSTICS_SCHEMA_VERSION,
+    SNNDiagnosticsRecorder,
+)
 from neurogenesis.experiments.manifest import (
     RunManifest,
     StructuredLogger,
@@ -10,8 +14,10 @@ from neurogenesis.experiments.runner import RunSummary, run_experiment
 from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
 
 __all__ = [
+    "DIAGNOSTICS_SCHEMA_VERSION",
     "RunManifest",
     "RunSummary",
+    "SNNDiagnosticsRecorder",
     "StructuredLogger",
     "build_run_manifest",
     "derive_seed",
