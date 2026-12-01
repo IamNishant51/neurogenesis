@@ -7,6 +7,7 @@ import random
 from typing import Protocol
 
 from neurogenesis.config.schema import LearnerConfig
+from neurogenesis.learners.snn import SNNQLearner
 
 Observation = tuple[float, ...]
 
@@ -220,6 +221,17 @@ def build_learner(
             learning_rate=config.learning_rate,
             discount=config.discount,
             epsilon=config.epsilon,
+            seed=seed,
+        )
+    if config.kind in ("snn_fixed", "snn_surrogate"):
+        return SNNQLearner(
+            observation_dim=observation_dim,
+            action_count=action_count,
+            snn_config=config.snn,
+            learning_rate=config.learning_rate,
+            discount=config.discount,
+            epsilon=config.epsilon,
+            trainable=(config.kind == "snn_surrogate"),
             seed=seed,
         )
     raise ValueError(f"Unsupported learner kind: {config.kind!r}")

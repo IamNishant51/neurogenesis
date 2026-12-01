@@ -8,7 +8,44 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 SplitName = Literal["train", "val", "test"]
-LearnerKind = Literal["random", "tabular_q", "linear_rate"]
+LearnerKind = Literal["random", "tabular_q", "linear_rate", "snn_fixed", "snn_surrogate"]
+
+
+@dataclass(frozen=True)
+class SNNConfig:
+    """Configuration for M1 LIF spiking network dynamics and topology."""
+
+    hidden_size: int = 32
+    num_steps: int = 8
+    tau_m_ms: float = 20.0
+    v_rest_mv: float = -70.0
+    v_th_mv: float = -55.0
+    v_reset_mv: float = -75.0
+    r_m_mohm: float = 10.0
+    dt_ms: float = 1.0
+    refractory_ms: float = 2.0
+    input_scale_na: float = 4.0
+    surrogate_slope: float = 10.0
+
+    def __post_init__(self) -> None:
+        if self.hidden_size < 1:
+            raise ValueError("hidden_size must be >= 1.")
+        if self.num_steps < 1:
+            raise ValueError("num_steps must be >= 1.")
+        if self.tau_m_ms <= 0.0:
+            raise ValueError("tau_m_ms must be > 0.")
+        if self.r_m_mohm <= 0.0:
+            raise ValueError("r_m_mohm must be > 0.")
+        if self.dt_ms <= 0.0 or self.dt_ms > self.tau_m_ms:
+            raise ValueError("dt_ms must satisfy 0 < dt_ms <= tau_m_ms.")
+        if self.refractory_ms < 0.0:
+            raise ValueError("refractory_ms must be >= 0.")
+        if self.v_th_mv <= self.v_rest_mv or self.v_th_mv <= self.v_reset_mv:
+            raise ValueError("v_th_mv must be greater than v_rest_mv and v_reset_mv.")
+        if self.input_scale_na <= 0.0:
+            raise ValueError("input_scale_na must be > 0.")
+        if self.surrogate_slope <= 0.0:
+            raise ValueError("surrogate_slope must be > 0.")
 
 
 @dataclass(frozen=True)
@@ -48,15 +85,16 @@ class EnvironmentConfig:
 
 @dataclass(frozen=True)
 class LearnerConfig:
-    """Configuration for M0 baseline learners."""
+    """Configuration for M0/M1 baseline learners."""
 
     kind: LearnerKind = "tabular_q"
     learning_rate: float = 0.25
     discount: float = 0.95
     epsilon: float = 0.1
+    snn: SNNConfig | None = None
 
     def __post_init__(self) -> None:
-        if self.kind not in ("random", "tabular_q", "linear_rate"):
+        if self.kind not in ("random", "tabular_q", "linear_rate", "snn_fixed", "snn_surrogate"):
             raise ValueError(f"Unsupported learner kind: {self.kind!r}")
         if not (0.0 < self.learning_rate <= 1.0):
             raise ValueError("learning_rate must be in (0, 1].")

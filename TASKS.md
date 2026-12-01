@@ -16,10 +16,10 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 ## M1 — Minimal SNN
 
-- [ ] T010 Implement and test LIF cell dynamics with explicit units and time step.
-- [ ] T011 Implement a small network and readout with full state reset/serialization.
-- [ ] T012 Record spike, membrane, activity and weight diagnostics.
-- [ ] T013 Compare to non-spiking baseline under matched conditions.
+- [x] T010 Implement and test LIF cell dynamics with explicit units and time step. (`neurogenesis/learners/lif.py`, `tests/unit/test_lif_cell.py`)
+- [x] T011 Implement a small network and readout with full state reset/serialization. (`neurogenesis/learners/snn.py`, `neurogenesis/config/schema.py`, `tests/unit/test_spiking_network.py`)
+- [x] T012 Record spike, membrane, activity and weight diagnostics. (`neurogenesis/experiments/diagnostics.py`, `neurogenesis/experiments/runner.py`, `tests/integration/test_snn_diagnostics_bundle.py`)
+- [x] T013 Compare to non-spiking baseline under matched conditions. (`experiments/cards/EXP-0001-m1-snn-baseline.yaml`, `experiments/run_exp0001.py`, `experiments/reports/EXP-0001-m1-baseline-comparison.md`)
 
 ## M2 — Plasticity
 

@@ -5,6 +5,7 @@ from neurogenesis.config.schema import (
     EnvironmentConfig,
     ExperimentConfig,
     LearnerConfig,
+    SNNConfig,
     SplitName,
 )
 
@@ -12,6 +13,7 @@ __all__ = [
     "EnvironmentConfig",
     "ExperimentConfig",
     "LearnerConfig",
+    "SNNConfig",
     "SplitName",
     "load_config",
 ]

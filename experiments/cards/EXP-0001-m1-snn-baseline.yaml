@@ -1,0 +1,65 @@
+id: EXP-0001
+status: complete
+question: >
+  On the deterministic 5x5 GridWorld task under matched observation, action, and
+  100-episode interaction budgets, how does a minimal LIF spiking Q-learner
+  (surrogate-gradient TD(0)) perform relative to fixed-weight SNN, linear-rate
+  TD(0), tabular Q-learning, and random baselines?
+hypothesis: >
+  snn_surrogate will outperform random and snn_fixed baselines in mean return
+  and goal completion rate, while tabular_q and linear_rate are expected to match
+  or outperform snn_surrogate at this small 100-episode budget due to surrogate
+  spike discretization variance and larger parameter count.
+mechanism_under_test:
+  - Forward-Euler LIF hidden layer (tau_m=20ms, dt=1ms, num_steps=8)
+  - Fast-sigmoid surrogate-gradient TD(0) vs non-spiking baselines
+independent_variables:
+  - learner.kind: [random, tabular_q, linear_rate, snn_fixed, snn_surrogate]
+controlled_variables:
+  - environment: GridWorld 5x5 (start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]], max_steps=50)
+  - split: train
+  - episodes_per_seed: 100
+  - discount: 0.95
+  - epsilon: 0.1
+  - seeds: [101, 102, 103, 104, 105]
+  - budgeted_mismatches_disclosed:
+      - tabular_q uses lr=0.25 over visited discrete state keys
+      - linear_rate uses semi-gradient TD(0) SGD lr=0.1 over 28 parameters
+      - snn_fixed freezes 356 parameters after deterministic initialization
+      - snn_surrogate uses Adam lr=0.01 with fast-sigmoid surrogate gradient over 356 parameters
+training_environment: "synthetic GridWorld 5x5 (split=train)"
+validation_environment: "none (no post-hoc tuning on val/test)"
+test_environment: "held-out repeat determinism check; same-seed repeatability verification"
+baselines:
+  - random
+  - tabular_q
+  - linear_rate
+  - snn_fixed
+primary_metrics:
+  - mean_return
+secondary_metrics:
+  - completion_rate
+  - mean_steps
+  - last20_mean_return
+  - last20_completion_rate
+  - spike_sparsity
+  - mean_firing_rate_hz
+  - silent_unit_fraction
+  - wall_clock_sec
+compute_budget: "CPU-only, 5 seeds x 5 conditions x 100 episodes (max 50 steps/episode)"
+seeds: [101, 102, 103, 104, 105]
+run_count: 25
+exclusion_rules:
+  - Exclude only runs that crash or produce non-finite NaN/Inf membrane/weight states; report excluded runs verbatim.
+analysis_plan: >
+  Compute per-condition mean, sample std, min, and max across the 5 paired seeds,
+  preserve all per-seed values, report paired differences (snn_surrogate minus
+  linear_rate and tabular_q), report SNN neural stability diagnostics, and verify
+  bitwise repeatability on seed 101 across two consecutive runs.
+expected_failure_modes:
+  - SNN surrogate-gradient TD(0) fails to converge within 100 episodes on all or some seeds
+  - High silent-unit fraction or noisy spike-rate readout reduces return below linear_rate or tabular_q
+source_ids:
+  - snntorch
+  - pytorch-install
+owner_approval: "approved-for-m1-baseline"

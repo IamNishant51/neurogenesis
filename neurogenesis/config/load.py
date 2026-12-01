@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from neurogenesis.config.schema import EnvironmentConfig, ExperimentConfig, LearnerConfig
+from neurogenesis.config.schema import EnvironmentConfig, ExperimentConfig, LearnerConfig, SNNConfig
 
 
 def _as_coord(raw: Any, label: str) -> tuple[int, int]:
@@ -40,6 +40,11 @@ def load_config(path: str | Path) -> ExperimentConfig:
     learner_raw = raw.get("learner", {})
     if not isinstance(learner_raw, dict):
         raise ValueError("learner section must be a mapping.")
+    learner_kwargs: dict[str, Any] = dict(learner_raw)
+    if "snn" in learner_kwargs and learner_kwargs["snn"] is not None:
+        if not isinstance(learner_kwargs["snn"], dict):
+            raise ValueError("learner.snn section must be a mapping.")
+        learner_kwargs["snn"] = SNNConfig(**learner_kwargs["snn"])
 
     return ExperimentConfig(
         schema_version=int(raw.get("schema_version", 1)),
@@ -49,5 +54,5 @@ def load_config(path: str | Path) -> ExperimentConfig:
         episodes=int(raw.get("episodes", 20)),
         output_dir=str(raw.get("output_dir", "artifacts")),
         environment=EnvironmentConfig(**env_kwargs),
-        learner=LearnerConfig(**learner_raw),
+        learner=LearnerConfig(**learner_kwargs),
     )

@@ -6,8 +6,18 @@ readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11,<3.14"
 dependencies = [
+    "numpy>=2.1.0,<3.0",
     "pyyaml>=6.0.2,<7.0",
+    "torch>=2.5.0,<3.0",
 ]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
 
 [project.scripts]
 neurogenesis-smoke = "neurogenesis.cli.main:main"
