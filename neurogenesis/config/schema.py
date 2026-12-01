@@ -8,22 +8,52 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 SplitName = Literal["train", "val", "test"]
-LearnerKind = Literal["random", "tabular_q", "linear_rate", "snn_fixed", "snn_surrogate"]
-PlasticityRule = Literal["fixed"]
+LearnerKind = Literal[
+    "random",
+    "tabular_q",
+    "linear_rate",
+    "snn_fixed",
+    "snn_surrogate",
+    "snn_stdp",
+]
+PlasticityRule = Literal["fixed", "stdp"]
 
 
 @dataclass(frozen=True)
 class PlasticityConfig:
-    """Typed control configuration for synaptic plasticity rules."""
+    """Typed control and local plasticity configuration with explicit units."""
 
     rule: PlasticityRule = "fixed"
     enabled: bool = False
+    a_plus: float = 0.01  # dimensionless potentiation amplitude
+    a_minus: float = 0.0105  # dimensionless depression amplitude
+    tau_plus_ms: float = 20.0  # ms pre-synaptic potentiation trace time constant
+    tau_minus_ms: float = 20.0  # ms post-synaptic depression trace time constant
+    w_min: float = -2.0  # dimensionless lower synaptic weight bound
+    w_max: float = 2.0  # dimensionless upper synaptic weight bound
+    row_l2_max: float | None = None  # optional per-row L2 weight norm cap
+    encoding_init_phase: float = 0.5  # [0, 1) initial phase for sigma-delta input encoding
+    post_spike_fraction: float = 0.5  # [0, 1] normalized tick index for action post-spike
 
     def __post_init__(self) -> None:
+        if self.rule not in ("fixed", "stdp"):
+            raise ValueError(f"Unsupported plasticity rule: {self.rule!r}")
         if self.rule == "fixed" and self.enabled:
             raise ValueError("Fixed-weight control requires enabled=False.")
         if self.rule != "fixed" and not self.enabled:
             raise ValueError(f"Plasticity rule {self.rule!r} requires enabled=True.")
+        if self.a_plus < 0.0 or self.a_minus < 0.0:
+            raise ValueError("a_plus and a_minus must be >= 0.")
+        if self.tau_plus_ms <= 0.0 or self.tau_minus_ms <= 0.0:
+            raise ValueError("tau_plus_ms and tau_minus_ms must be > 0.")
+        if self.w_min >= self.w_max:
+            raise ValueError("w_min must be strictly less than w_max.")
+        if self.row_l2_max is not None and self.row_l2_max <= 0.0:
+            raise ValueError("row_l2_max must be > 0 when set.")
+        if not (0.0 <= self.encoding_init_phase < 1.0):
+            raise ValueError("encoding_init_phase must be in [0, 1).")
+        if not (0.0 <= self.post_spike_fraction <= 1.0):
+            raise ValueError("post_spike_fraction must be in [0, 1].")
 
 
 @dataclass(frozen=True)
@@ -110,7 +140,14 @@ class LearnerConfig:
     plasticity: PlasticityConfig | None = None
 
     def __post_init__(self) -> None:
-        if self.kind not in ("random", "tabular_q", "linear_rate", "snn_fixed", "snn_surrogate"):
+        if self.kind not in (
+            "random",
+            "tabular_q",
+            "linear_rate",
+            "snn_fixed",
+            "snn_surrogate",
+            "snn_stdp",
+        ):
             raise ValueError(f"Unsupported learner kind: {self.kind!r}")
         if not (0.0 < self.learning_rate <= 1.0):
             raise ValueError("learning_rate must be in (0, 1].")
@@ -126,6 +163,14 @@ class LearnerConfig:
             raise ValueError(
                 "snn_fixed control condition requires fixed rule with plasticity disabled."
             )
+        if (
+            self.kind == "snn_stdp"
+            and self.plasticity is not None
+            and (self.plasticity.rule != "stdp" or not self.plasticity.enabled)
+        ):
+            raise ValueError("snn_stdp requires plasticity rule='stdp' with enabled=True.")
+        if self.kind == "snn_surrogate" and self.plasticity is not None and self.plasticity.enabled:
+            raise ValueError("snn_surrogate cannot enable local plasticity; use snn_stdp.")
 
 
 @dataclass(frozen=True)

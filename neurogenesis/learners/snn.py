@@ -11,8 +11,9 @@ from typing import Any
 import torch
 from torch import Tensor, nn
 
-from neurogenesis.config.schema import SNNConfig
+from neurogenesis.config.schema import PlasticityConfig, SNNConfig
 from neurogenesis.learners.lif import LIFCell, LIFConfig
+from neurogenesis.learners.plasticity import PairSTDP, encode_rate_spikes
 
 Observation = tuple[float, ...]
 
@@ -171,6 +172,7 @@ class SNNQLearner:
         action_count: int,
         *,
         snn_config: SNNConfig | None = None,
+        plasticity_config: PlasticityConfig | None = None,
         learning_rate: float = 0.01,
         discount: float = 0.95,
         epsilon: float = 0.1,
@@ -182,8 +184,26 @@ class SNNQLearner:
         self.learning_rate = learning_rate
         self.discount = discount
         self.epsilon = epsilon
-        self.trainable = trainable
-        self.plasticity_rule = "surrogate" if trainable else "fixed"
+        self.plasticity_config = plasticity_config
+        self._in_plasticity: PairSTDP | None = None
+        self._out_plasticity: PairSTDP | None = None
+        self.plasticity_rule: str
+
+        if plasticity_config is not None and plasticity_config.enabled:
+            if trainable:
+                raise ValueError("Local plasticity conditions must set trainable=False.")
+            self.trainable = False
+            self.plasticity_rule = plasticity_config.rule
+            self._in_plasticity = PairSTDP(
+                observation_dim, (snn_config or SNNConfig()).hidden_size, plasticity_config
+            )
+            self._out_plasticity = PairSTDP(
+                (snn_config or SNNConfig()).hidden_size, action_count, plasticity_config
+            )
+        else:
+            self.trainable = trainable
+            self.plasticity_rule = "surrogate" if trainable else "fixed"
+
         self._rng = random.Random(seed)
         self.network = SpikingPolicyNetwork(
             input_dim=observation_dim,
@@ -191,11 +211,13 @@ class SNNQLearner:
             config=snn_config,
             seed=seed,
         )
-        if not trainable:
+        if not self.trainable:
             for param in self.network.parameters():
                 param.requires_grad_(False)
         self._optimizer = (
-            torch.optim.Adam(self.network.parameters(), lr=learning_rate) if trainable else None
+            torch.optim.Adam(self.network.parameters(), lr=learning_rate)
+            if self.trainable
+            else None
         )
         self._pre_act_state: tuple[Tensor, Tensor] | None = None
         self._post_act_state: tuple[Tensor, Tensor] | None = None
@@ -204,6 +226,10 @@ class SNNQLearner:
 
     def reset_episode(self) -> None:
         self.network.reset_state(batch_size=1)
+        if self._in_plasticity is not None:
+            self._in_plasticity.reset()
+        if self._out_plasticity is not None:
+            self._out_plasticity.reset()
         self._pre_act_state = None
         self._post_act_state = None
         self._last_forward = None
@@ -259,7 +285,38 @@ class SNNQLearner:
                     else self.network(obs_t, initial_state=self._pre_act_state, persist_state=False)
                 )
                 td_err = abs(target - float(cur_res.readout[action].item()))
-            self._last_update_norm = 0.0
+                if (
+                    self._in_plasticity is not None
+                    and self._out_plasticity is not None
+                    and self.plasticity_config is not None
+                ):
+                    num_steps = self.network.config.num_steps
+                    dt_ms = self.network.config.dt_ms
+                    pre_in = encode_rate_spikes(
+                        obs_t,
+                        num_steps,
+                        initial_phase=self.plasticity_config.encoding_init_phase,
+                    )
+                    post_out = torch.zeros((num_steps, 1, self.action_count), dtype=torch.float32)
+                    tick_idx = min(
+                        num_steps - 1,
+                        max(
+                            0,
+                            int(
+                                round((num_steps - 1) * self.plasticity_config.post_spike_fraction)
+                            ),
+                        ),
+                    )
+                    post_out[tick_idx, 0, action] = 1.0
+                    d_in = self._in_plasticity.apply(
+                        self.network.fc_in.weight, pre_in, cur_res.spikes, dt_ms
+                    )
+                    d_out = self._out_plasticity.apply(
+                        self.network.fc_out.weight, cur_res.spikes, post_out, dt_ms
+                    )
+                    self._last_update_norm = (d_in * d_in + d_out * d_out) ** 0.5
+                else:
+                    self._last_update_norm = 0.0
             return td_err
 
         self._optimizer.zero_grad()
@@ -332,6 +389,15 @@ class SNNQLearner:
             "epsilon": self.epsilon,
             "trainable": self.trainable,
             "snn_config": asdict(self.network.config),
+            "plasticity_config": asdict(self.plasticity_config)
+            if self.plasticity_config is not None
+            else None,
+            "in_plasticity_state": self._in_plasticity.state_dict()
+            if self._in_plasticity is not None
+            else None,
+            "out_plasticity_state": self._out_plasticity.state_dict()
+            if self._out_plasticity is not None
+            else None,
             "network_state_dict": self.network.state_dict(),
             "optimizer_state_dict": self._optimizer.state_dict()
             if self._optimizer is not None
@@ -349,10 +415,14 @@ class SNNQLearner:
         payload = torch.load(Path(path), map_location="cpu", weights_only=True)
         if int(payload["schema_version"]) != 1:
             raise ValueError(f"Unsupported learner checkpoint version: {payload['schema_version']}")
+        plasticity_raw = payload.get("plasticity_config")
         learner = cls(
             observation_dim=int(payload["observation_dim"]),
             action_count=int(payload["action_count"]),
             snn_config=SNNConfig(**payload["snn_config"]),
+            plasticity_config=PlasticityConfig(**plasticity_raw)
+            if plasticity_raw is not None
+            else None,
             learning_rate=float(payload["learning_rate"]),
             discount=float(payload["discount"]),
             epsilon=float(payload["epsilon"]),
@@ -361,6 +431,10 @@ class SNNQLearner:
         state_dict = payload["network_state_dict"]
         learner.network.lif.reset_state(batch_size=int(state_dict["lif.membrane_mv"].shape[0]))
         learner.network.load_state_dict(state_dict)
+        if learner._in_plasticity is not None and payload.get("in_plasticity_state") is not None:
+            learner._in_plasticity.load_state_dict(payload["in_plasticity_state"])
+        if learner._out_plasticity is not None and payload.get("out_plasticity_state") is not None:
+            learner._out_plasticity.load_state_dict(payload["out_plasticity_state"])
         if learner._optimizer is not None and payload["optimizer_state_dict"] is not None:
             learner._optimizer.load_state_dict(payload["optimizer_state_dict"])
         rng_ver, rng_internal, rng_gauss = json.loads(payload["rng_state_json"])
