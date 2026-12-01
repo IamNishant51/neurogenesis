@@ -15,8 +15,10 @@ LearnerKind = Literal[
     "snn_fixed",
     "snn_surrogate",
     "snn_stdp",
+    "snn_rstdp",
 ]
-PlasticityRule = Literal["fixed", "stdp"]
+PlasticityRule = Literal["fixed", "stdp", "rstdp"]
+ModulatorMode = Literal["rpe", "reward"]
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,10 @@ class PlasticityConfig:
     a_minus: float = 0.0105  # dimensionless depression amplitude
     tau_plus_ms: float = 20.0  # ms pre-synaptic potentiation trace time constant
     tau_minus_ms: float = 20.0  # ms post-synaptic depression trace time constant
+    tau_e_ms: float = 100.0  # ms eligibility trace decay time constant (R-STDP)
+    eligibility_lr: float = 0.05  # dimensionless three-factor step scale eta (R-STDP)
+    modulator_clip: float = 1.0  # dimensionless symmetric bound on modulatory signal m_t
+    modulator_mode: ModulatorMode = "rpe"  # computational teaching signal: rpe or raw reward
     w_min: float = -2.0  # dimensionless lower synaptic weight bound
     w_max: float = 2.0  # dimensionless upper synaptic weight bound
     row_l2_max: float | None = None  # optional per-row L2 weight norm cap
@@ -36,7 +42,7 @@ class PlasticityConfig:
     post_spike_fraction: float = 0.5  # [0, 1] normalized tick index for action post-spike
 
     def __post_init__(self) -> None:
-        if self.rule not in ("fixed", "stdp"):
+        if self.rule not in ("fixed", "stdp", "rstdp"):
             raise ValueError(f"Unsupported plasticity rule: {self.rule!r}")
         if self.rule == "fixed" and self.enabled:
             raise ValueError("Fixed-weight control requires enabled=False.")
@@ -44,8 +50,14 @@ class PlasticityConfig:
             raise ValueError(f"Plasticity rule {self.rule!r} requires enabled=True.")
         if self.a_plus < 0.0 or self.a_minus < 0.0:
             raise ValueError("a_plus and a_minus must be >= 0.")
-        if self.tau_plus_ms <= 0.0 or self.tau_minus_ms <= 0.0:
-            raise ValueError("tau_plus_ms and tau_minus_ms must be > 0.")
+        if self.tau_plus_ms <= 0.0 or self.tau_minus_ms <= 0.0 or self.tau_e_ms <= 0.0:
+            raise ValueError("tau_plus_ms, tau_minus_ms, and tau_e_ms must be > 0.")
+        if self.eligibility_lr <= 0.0:
+            raise ValueError("eligibility_lr must be > 0.")
+        if self.modulator_clip <= 0.0:
+            raise ValueError("modulator_clip must be > 0.")
+        if self.modulator_mode not in ("rpe", "reward"):
+            raise ValueError(f"Unsupported modulator_mode: {self.modulator_mode!r}")
         if self.w_min >= self.w_max:
             raise ValueError("w_min must be strictly less than w_max.")
         if self.row_l2_max is not None and self.row_l2_max <= 0.0:
@@ -147,6 +159,7 @@ class LearnerConfig:
             "snn_fixed",
             "snn_surrogate",
             "snn_stdp",
+            "snn_rstdp",
         ):
             raise ValueError(f"Unsupported learner kind: {self.kind!r}")
         if not (0.0 < self.learning_rate <= 1.0):
@@ -169,8 +182,14 @@ class LearnerConfig:
             and (self.plasticity.rule != "stdp" or not self.plasticity.enabled)
         ):
             raise ValueError("snn_stdp requires plasticity rule='stdp' with enabled=True.")
+        if (
+            self.kind == "snn_rstdp"
+            and self.plasticity is not None
+            and (self.plasticity.rule != "rstdp" or not self.plasticity.enabled)
+        ):
+            raise ValueError("snn_rstdp requires plasticity rule='rstdp' with enabled=True.")
         if self.kind == "snn_surrogate" and self.plasticity is not None and self.plasticity.enabled:
-            raise ValueError("snn_surrogate cannot enable local plasticity; use snn_stdp.")
+            raise ValueError("snn_surrogate cannot enable local plasticity; use snn_stdp/rstdp.")
 
 
 @dataclass(frozen=True)

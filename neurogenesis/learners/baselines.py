@@ -6,7 +6,7 @@ import math
 import random
 from typing import Protocol
 
-from neurogenesis.config.schema import LearnerConfig, PlasticityConfig
+from neurogenesis.config.schema import LearnerConfig, PlasticityConfig, PlasticityRule
 from neurogenesis.learners.snn import SNNQLearner
 
 Observation = tuple[float, ...]
@@ -235,8 +235,9 @@ def build_learner(
             trainable=(config.kind == "snn_surrogate"),
             seed=seed,
         )
-    if config.kind == "snn_stdp":
-        plasticity = config.plasticity or PlasticityConfig(rule="stdp", enabled=True)
+    if config.kind in ("snn_stdp", "snn_rstdp"):
+        default_rule: PlasticityRule = "stdp" if config.kind == "snn_stdp" else "rstdp"
+        plasticity = config.plasticity or PlasticityConfig(rule=default_rule, enabled=True)
         return SNNQLearner(
             observation_dim=observation_dim,
             action_count=action_count,

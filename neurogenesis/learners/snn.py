@@ -13,7 +13,11 @@ from torch import Tensor, nn
 
 from neurogenesis.config.schema import PlasticityConfig, SNNConfig
 from neurogenesis.learners.lif import LIFCell, LIFConfig
-from neurogenesis.learners.plasticity import PairSTDP, encode_rate_spikes
+from neurogenesis.learners.plasticity import (
+    LocalPlasticityStrategy,
+    build_plasticity_strategy,
+    encode_rate_spikes,
+)
 
 Observation = tuple[float, ...]
 
@@ -185,8 +189,8 @@ class SNNQLearner:
         self.discount = discount
         self.epsilon = epsilon
         self.plasticity_config = plasticity_config
-        self._in_plasticity: PairSTDP | None = None
-        self._out_plasticity: PairSTDP | None = None
+        self._in_plasticity: LocalPlasticityStrategy | None = None
+        self._out_plasticity: LocalPlasticityStrategy | None = None
         self.plasticity_rule: str
 
         if plasticity_config is not None and plasticity_config.enabled:
@@ -194,11 +198,12 @@ class SNNQLearner:
                 raise ValueError("Local plasticity conditions must set trainable=False.")
             self.trainable = False
             self.plasticity_rule = plasticity_config.rule
-            self._in_plasticity = PairSTDP(
-                observation_dim, (snn_config or SNNConfig()).hidden_size, plasticity_config
+            hidden_dim = (snn_config or SNNConfig()).hidden_size
+            self._in_plasticity = build_plasticity_strategy(
+                observation_dim, hidden_dim, plasticity_config
             )
-            self._out_plasticity = PairSTDP(
-                (snn_config or SNNConfig()).hidden_size, action_count, plasticity_config
+            self._out_plasticity = build_plasticity_strategy(
+                hidden_dim, action_count, plasticity_config
             )
         else:
             self.trainable = trainable
@@ -284,7 +289,9 @@ class SNNQLearner:
                     if self._last_forward is not None
                     else self.network(obs_t, initial_state=self._pre_act_state, persist_state=False)
                 )
-                td_err = abs(target - float(cur_res.readout[action].item()))
+                q_cur_val = float(cur_res.readout[action].item())
+                td_signed = target - q_cur_val
+                td_err = abs(td_signed)
                 if (
                     self._in_plasticity is not None
                     and self._out_plasticity is not None
@@ -308,11 +315,24 @@ class SNNQLearner:
                         ),
                     )
                     post_out[tick_idx, 0, action] = 1.0
+                    modulator = (
+                        td_signed
+                        if self.plasticity_config.modulator_mode == "rpe"
+                        else float(reward)
+                    )
                     d_in = self._in_plasticity.apply(
-                        self.network.fc_in.weight, pre_in, cur_res.spikes, dt_ms
+                        self.network.fc_in.weight,
+                        pre_in,
+                        cur_res.spikes,
+                        dt_ms,
+                        modulator=modulator,
                     )
                     d_out = self._out_plasticity.apply(
-                        self.network.fc_out.weight, cur_res.spikes, post_out, dt_ms
+                        self.network.fc_out.weight,
+                        cur_res.spikes,
+                        post_out,
+                        dt_ms,
+                        modulator=modulator,
                     )
                     self._last_update_norm = (d_in * d_in + d_out * d_out) ** 0.5
                 else:
