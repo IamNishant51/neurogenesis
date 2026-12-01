@@ -23,7 +23,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 ## M2 — Plasticity
 
-- [ ] T020 Add fixed-weight control.
+- [x] T020 Add fixed-weight control. (`neurogenesis/config/schema.py`, `neurogenesis/learners/snn.py`, `tests/unit/test_fixed_weight_control.py`)
 - [ ] T021 Implement pair-based STDP with equation and timing tests.
 - [ ] T022 Implement optional reward-modulated STDP/eligibility trace as a separate strategy.
 - [ ] T023 Add stability checks and a preregistered comparison experiment.

@@ -233,6 +233,8 @@ class SNNDiagnosticsRecorder:
             },
             "membrane_mv": self.run_membrane.summary(),
             "weights": {
+                "plasticity_rule": self.learner.plasticity_rule,
+                "is_plastic": self.learner.is_plastic,
                 "initial": self.initial_weights,
                 "final": final_weights,
                 "mean_update_norm": round(self.run_update_sum / max(1, self.run_steps), 6),

@@ -7,7 +7,13 @@ from typing import Any
 
 import yaml
 
-from neurogenesis.config.schema import EnvironmentConfig, ExperimentConfig, LearnerConfig, SNNConfig
+from neurogenesis.config.schema import (
+    EnvironmentConfig,
+    ExperimentConfig,
+    LearnerConfig,
+    PlasticityConfig,
+    SNNConfig,
+)
 
 
 def _as_coord(raw: Any, label: str) -> tuple[int, int]:
@@ -45,6 +51,10 @@ def load_config(path: str | Path) -> ExperimentConfig:
         if not isinstance(learner_kwargs["snn"], dict):
             raise ValueError("learner.snn section must be a mapping.")
         learner_kwargs["snn"] = SNNConfig(**learner_kwargs["snn"])
+    if "plasticity" in learner_kwargs and learner_kwargs["plasticity"] is not None:
+        if not isinstance(learner_kwargs["plasticity"], dict):
+            raise ValueError("learner.plasticity section must be a mapping.")
+        learner_kwargs["plasticity"] = PlasticityConfig(**learner_kwargs["plasticity"])
 
     return ExperimentConfig(
         schema_version=int(raw.get("schema_version", 1)),

@@ -183,6 +183,7 @@ class SNNQLearner:
         self.discount = discount
         self.epsilon = epsilon
         self.trainable = trainable
+        self.plasticity_rule = "surrogate" if trainable else "fixed"
         self._rng = random.Random(seed)
         self.network = SpikingPolicyNetwork(
             input_dim=observation_dim,
@@ -190,6 +191,9 @@ class SNNQLearner:
             config=snn_config,
             seed=seed,
         )
+        if not trainable:
+            for param in self.network.parameters():
+                param.requires_grad_(False)
         self._optimizer = (
             torch.optim.Adam(self.network.parameters(), lr=learning_rate) if trainable else None
         )
@@ -274,6 +278,11 @@ class SNNQLearner:
         )
         self._last_update_norm = sq_diff**0.5
         return abs(target - float(q_cur.detach().item()))
+
+    @property
+    def is_plastic(self) -> bool:
+        """Whether weights may update during learning."""
+        return self.plasticity_rule != "fixed"
 
     def last_step_trace(self) -> tuple[Tensor, Tensor, float] | None:
         """Return `(spikes, membranes_mv, last_update_norm)` from the most recent step."""

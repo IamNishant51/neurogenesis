@@ -9,6 +9,21 @@ from typing import Any, Literal
 
 SplitName = Literal["train", "val", "test"]
 LearnerKind = Literal["random", "tabular_q", "linear_rate", "snn_fixed", "snn_surrogate"]
+PlasticityRule = Literal["fixed"]
+
+
+@dataclass(frozen=True)
+class PlasticityConfig:
+    """Typed control configuration for synaptic plasticity rules."""
+
+    rule: PlasticityRule = "fixed"
+    enabled: bool = False
+
+    def __post_init__(self) -> None:
+        if self.rule == "fixed" and self.enabled:
+            raise ValueError("Fixed-weight control requires enabled=False.")
+        if self.rule != "fixed" and not self.enabled:
+            raise ValueError(f"Plasticity rule {self.rule!r} requires enabled=True.")
 
 
 @dataclass(frozen=True)
@@ -92,6 +107,7 @@ class LearnerConfig:
     discount: float = 0.95
     epsilon: float = 0.1
     snn: SNNConfig | None = None
+    plasticity: PlasticityConfig | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in ("random", "tabular_q", "linear_rate", "snn_fixed", "snn_surrogate"):
@@ -102,6 +118,14 @@ class LearnerConfig:
             raise ValueError("discount must be in [0, 1].")
         if not (0.0 <= self.epsilon <= 1.0):
             raise ValueError("epsilon must be in [0, 1].")
+        if (
+            self.kind == "snn_fixed"
+            and self.plasticity is not None
+            and (self.plasticity.rule != "fixed" or self.plasticity.enabled)
+        ):
+            raise ValueError(
+                "snn_fixed control condition requires fixed rule with plasticity disabled."
+            )
 
 
 @dataclass(frozen=True)
