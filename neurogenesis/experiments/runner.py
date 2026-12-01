@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import random
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from neurogenesis.config.schema import ExperimentConfig
+from neurogenesis.config.schema import EnvironmentConfig, ExperimentConfig, SplitName
 from neurogenesis.environments.gridworld import GridWorld
 from neurogenesis.experiments.diagnostics import SNNDiagnosticsRecorder
 from neurogenesis.experiments.manifest import (
@@ -20,8 +21,9 @@ from neurogenesis.experiments.manifest import (
     build_run_manifest,
     file_sha256,
 )
-from neurogenesis.experiments.seeds import set_global_seeds
+from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
 from neurogenesis.learners.baselines import build_learner
+from neurogenesis.learners.prediction import NextStatePredictor, Transition
 from neurogenesis.learners.snn import SNNQLearner
 
 
@@ -41,6 +43,53 @@ class RunSummary:
     mean_steps: float
     transition_digest: str
     spike_train_digest: str | None = None
+    heldout_val_prediction_mse: float | None = None
+    heldout_test_prediction_mse: float | None = None
+
+
+def collect_split_transitions(
+    env_config: EnvironmentConfig,
+    base_seed: int,
+    split: SplitName,
+    episodes: int,
+) -> list[Transition]:
+    """Collect seed-isolated exploratory transitions for a single split namespace."""
+    if split not in ("train", "val", "test"):
+        raise ValueError(f"Unsupported split: {split!r}")
+    if episodes < 1:
+        raise ValueError("episodes must be >= 1.")
+    env_seed = derive_seed(base_seed, split, "prediction_env")
+    policy_seed = derive_seed(base_seed, split, "prediction_policy")
+    env = GridWorld(env_config, split=split, seed=env_seed)
+    rng = random.Random(policy_seed)
+    transitions: list[Transition] = []
+    for _ in range(episodes):
+        obs = env.reset()
+        while True:
+            action = rng.randrange(env.action_count)
+            step = env.step(action)
+            transitions.append((obs, action, step.observation))
+            obs = step.observation
+            if step.terminated or step.truncated:
+                break
+    return transitions
+
+
+def evaluate_heldout_prediction(
+    predictor: NextStatePredictor,
+    env_config: EnvironmentConfig,
+    base_seed: int,
+    *,
+    eval_episodes: int | None = None,
+) -> dict[str, float]:
+    """Evaluate predictor MSE strictly on seed-isolated held-out val and test splits."""
+    episodes = eval_episodes if eval_episodes is not None else predictor.config.eval_episodes
+    val_transitions = collect_split_transitions(env_config, base_seed, "val", episodes)
+    test_transitions = collect_split_transitions(env_config, base_seed, "test", episodes)
+    return {
+        "heldout_val_prediction_mse": round(predictor.evaluate_transitions(val_transitions), 6),
+        "heldout_test_prediction_mse": round(predictor.evaluate_transitions(test_transitions), 6),
+    }
 
 
 def _write_checksums(artifact_dir: Path) -> Path:
@@ -199,6 +248,13 @@ def run_experiment(
                 else None
             )
 
+            predictor = getattr(learner, "predictor", None)
+            heldout_metrics = (
+                evaluate_heldout_prediction(predictor, config.environment, config.seed)
+                if isinstance(predictor, NextStatePredictor)
+                else {}
+            )
+
             metrics: dict[str, Any] = {
                 "experiment_id": config.experiment_id,
                 "run_id": resolved_run_id,
@@ -211,6 +267,7 @@ def run_experiment(
                 "completion_rate": round(completion_rate, 6),
                 "mean_steps": round(mean_steps, 6),
                 "transition_digest": transition_digest,
+                **heldout_metrics,
             }
             if spike_train_digest is not None:
                 metrics["spike_train_digest"] = spike_train_digest
@@ -258,4 +315,6 @@ def run_experiment(
         mean_steps=round(mean_steps, 6),
         transition_digest=transition_digest,
         spike_train_digest=spike_train_digest,
+        heldout_val_prediction_mse=heldout_metrics.get("heldout_val_prediction_mse"),
+        heldout_test_prediction_mse=heldout_metrics.get("heldout_test_prediction_mse"),
     )

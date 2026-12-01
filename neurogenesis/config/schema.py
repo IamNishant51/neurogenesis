@@ -22,6 +22,23 @@ ModulatorMode = Literal["rpe", "reward"]
 
 
 @dataclass(frozen=True)
+class PredictionConfig:
+    """Typed configuration for next-state predictor head and held-out evaluation."""
+
+    hidden_dim: int = 32  # hidden MLP units in f_theta(z_t, a_t)
+    learning_rate: float = 0.005  # Adam step size for MSE prediction objective
+    eval_episodes: int = 10  # held-out val/test rollout episodes per evaluation
+
+    def __post_init__(self) -> None:
+        if self.hidden_dim < 1:
+            raise ValueError("hidden_dim must be >= 1.")
+        if self.learning_rate <= 0.0:
+            raise ValueError("learning_rate must be > 0.")
+        if self.eval_episodes < 1:
+            raise ValueError("eval_episodes must be >= 1.")
+
+
+@dataclass(frozen=True)
 class PlasticityConfig:
     """Typed control and local plasticity configuration with explicit units."""
 
@@ -150,6 +167,7 @@ class LearnerConfig:
     epsilon: float = 0.1
     snn: SNNConfig | None = None
     plasticity: PlasticityConfig | None = None
+    prediction: PredictionConfig | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in (

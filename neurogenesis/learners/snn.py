@@ -11,13 +11,14 @@ from typing import Any
 import torch
 from torch import Tensor, nn
 
-from neurogenesis.config.schema import PlasticityConfig, SNNConfig
+from neurogenesis.config.schema import PlasticityConfig, PredictionConfig, SNNConfig
 from neurogenesis.learners.lif import LIFCell, LIFConfig
 from neurogenesis.learners.plasticity import (
     LocalPlasticityStrategy,
     build_plasticity_strategy,
     encode_rate_spikes,
 )
+from neurogenesis.learners.prediction import NextStatePredictor
 
 Observation = tuple[float, ...]
 
@@ -177,6 +178,7 @@ class SNNQLearner:
         *,
         snn_config: SNNConfig | None = None,
         plasticity_config: PlasticityConfig | None = None,
+        prediction_config: PredictionConfig | None = None,
         learning_rate: float = 0.01,
         discount: float = 0.95,
         epsilon: float = 0.1,
@@ -189,6 +191,19 @@ class SNNQLearner:
         self.discount = discount
         self.epsilon = epsilon
         self.plasticity_config = plasticity_config
+        self.prediction_config = prediction_config
+        self.predictor: NextStatePredictor | None = (
+            NextStatePredictor(
+                state_dim=observation_dim,
+                action_count=action_count,
+                obs_dim=observation_dim,
+                config=prediction_config,
+                seed=seed,
+            )
+            if prediction_config is not None
+            else None
+        )
+        self._last_prediction_error: float = 0.0
         self._in_plasticity: LocalPlasticityStrategy | None = None
         self._out_plasticity: LocalPlasticityStrategy | None = None
         self.plasticity_rule: str
@@ -239,6 +254,7 @@ class SNNQLearner:
         self._post_act_state = None
         self._last_forward = None
         self._last_update_norm = 0.0
+        self._last_prediction_error = 0.0
 
     def act(self, observation: Observation) -> int:
         obs_t = torch.tensor(observation, dtype=torch.float32)
@@ -272,6 +288,11 @@ class SNNQLearner:
     ) -> float:
         obs_t = torch.tensor(observation, dtype=torch.float32)
         next_obs_t = torch.tensor(next_observation, dtype=torch.float32)
+        self._last_prediction_error = (
+            self.predictor.update(obs_t, action, next_obs_t, split="train")
+            if self.predictor is not None
+            else 0.0
+        )
         with torch.no_grad():
             if terminated:
                 next_max = 0.0
@@ -412,11 +433,20 @@ class SNNQLearner:
             "plasticity_config": asdict(self.plasticity_config)
             if self.plasticity_config is not None
             else None,
+            "prediction_config": asdict(self.prediction_config)
+            if self.prediction_config is not None
+            else None,
             "in_plasticity_state": self._in_plasticity.state_dict()
             if self._in_plasticity is not None
             else None,
             "out_plasticity_state": self._out_plasticity.state_dict()
             if self._out_plasticity is not None
+            else None,
+            "predictor_state_dict": self.predictor.state_dict()
+            if self.predictor is not None
+            else None,
+            "predictor_optimizer_state_dict": self.predictor.optimizer_state_dict()
+            if self.predictor is not None
             else None,
             "network_state_dict": self.network.state_dict(),
             "optimizer_state_dict": self._optimizer.state_dict()
@@ -436,12 +466,16 @@ class SNNQLearner:
         if int(payload["schema_version"]) != 1:
             raise ValueError(f"Unsupported learner checkpoint version: {payload['schema_version']}")
         plasticity_raw = payload.get("plasticity_config")
+        prediction_raw = payload.get("prediction_config")
         learner = cls(
             observation_dim=int(payload["observation_dim"]),
             action_count=int(payload["action_count"]),
             snn_config=SNNConfig(**payload["snn_config"]),
             plasticity_config=PlasticityConfig(**plasticity_raw)
             if plasticity_raw is not None
+            else None,
+            prediction_config=PredictionConfig(**prediction_raw)
+            if prediction_raw is not None
             else None,
             learning_rate=float(payload["learning_rate"]),
             discount=float(payload["discount"]),
@@ -455,6 +489,12 @@ class SNNQLearner:
             learner._in_plasticity.load_state_dict(payload["in_plasticity_state"])
         if learner._out_plasticity is not None and payload.get("out_plasticity_state") is not None:
             learner._out_plasticity.load_state_dict(payload["out_plasticity_state"])
+        if learner.predictor is not None and payload.get("predictor_state_dict") is not None:
+            learner.predictor.load_state_dict(payload["predictor_state_dict"])
+            if payload.get("predictor_optimizer_state_dict") is not None:
+                learner.predictor.load_optimizer_state_dict(
+                    payload["predictor_optimizer_state_dict"]
+                )
         if learner._optimizer is not None and payload["optimizer_state_dict"] is not None:
             learner._optimizer.load_state_dict(payload["optimizer_state_dict"])
         rng_ver, rng_internal, rng_gauss = json.loads(payload["rng_state_json"])

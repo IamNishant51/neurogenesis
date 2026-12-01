@@ -30,7 +30,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 ## M3 — Prediction and curiosity
 
-- [ ] T030 Implement next-state prediction head and held-out prediction evaluation.
+- [x] T030 Implement next-state prediction head and held-out prediction evaluation. (`neurogenesis/learners/prediction.py`, `neurogenesis/config/schema.py`, `neurogenesis/experiments/runner.py`, `tests/unit/test_prediction_head.py`)
 - [ ] T031 Add random, reward-only and prediction-error exploration conditions.
 - [ ] T032 Add learning-progress/uncertainty exploration only after its metric is specified.
 - [ ] T033 Add noise-seeking and reward-hacking diagnostics.

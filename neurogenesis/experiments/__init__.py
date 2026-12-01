@@ -11,7 +11,12 @@ from neurogenesis.experiments.manifest import (
     build_run_manifest,
     file_sha256,
 )
-from neurogenesis.experiments.runner import RunSummary, run_experiment
+from neurogenesis.experiments.runner import (
+    RunSummary,
+    collect_split_transitions,
+    evaluate_heldout_prediction,
+    run_experiment,
+)
 from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
 
 __all__ = [
@@ -22,7 +27,9 @@ __all__ = [
     "StabilityThresholds",
     "StructuredLogger",
     "build_run_manifest",
+    "collect_split_transitions",
     "derive_seed",
+    "evaluate_heldout_prediction",
     "file_sha256",
     "run_experiment",
     "set_global_seeds",

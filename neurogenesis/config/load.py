@@ -12,6 +12,7 @@ from neurogenesis.config.schema import (
     ExperimentConfig,
     LearnerConfig,
     PlasticityConfig,
+    PredictionConfig,
     SNNConfig,
 )
 
@@ -55,6 +56,10 @@ def load_config(path: str | Path) -> ExperimentConfig:
         if not isinstance(learner_kwargs["plasticity"], dict):
             raise ValueError("learner.plasticity section must be a mapping.")
         learner_kwargs["plasticity"] = PlasticityConfig(**learner_kwargs["plasticity"])
+    if "prediction" in learner_kwargs and learner_kwargs["prediction"] is not None:
+        if not isinstance(learner_kwargs["prediction"], dict):
+            raise ValueError("learner.prediction section must be a mapping.")
+        learner_kwargs["prediction"] = PredictionConfig(**learner_kwargs["prediction"])
 
     return ExperimentConfig(
         schema_version=int(raw.get("schema_version", 1)),

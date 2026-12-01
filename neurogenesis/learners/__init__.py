@@ -14,12 +14,14 @@ from neurogenesis.learners.plasticity import (
     build_plasticity_strategy,
     encode_rate_spikes,
 )
+from neurogenesis.learners.prediction import NextStatePredictor
 from neurogenesis.learners.snn import SNNQLearner, SpikingForwardResult, SpikingPolicyNetwork
 
 __all__ = [
     "LIFCell",
     "LIFConfig",
     "LinearRateLearner",
+    "NextStatePredictor",
     "PairSTDP",
     "Policy",
     "RandomPolicy",
