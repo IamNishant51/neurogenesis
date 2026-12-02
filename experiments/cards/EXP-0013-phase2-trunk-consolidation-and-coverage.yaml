@@ -1,0 +1,227 @@
+id: EXP-0013
+status: proposed
+question: >
+  Under the EXP-0011/EXP-0012 Task-IL 3-task sequential 5x5 GridWorld protocol
+  (task_a_southeast -> task_b_northeast -> task_c_center_wall, 35 train
+  episodes/phase, memory capacity = 450, task_balanced replay_steps = 1,
+  replay_interval = 10, live_td target_sync_steps = 0, seeds 101..105), where
+  step-0 trunk_lr_scale = 0.1 triggered Outcome C on un-replayed Task A while
+  per_task_fifo reached 0.640 completion / 0.1176 forgetting and auxiliary
+  reservoir reached 0.787 completion / 0.1748 forgetting, does post-Phase-0
+  trunk LR consolidation (LearnerConfig.post_phase0_trunk_lr_scale = 0.1:
+  full lr_fc_in = 0.01 in Phase 0, then lr_fc_in = 0.001 in Phases 1-2 with
+  heads at 0.01) eliminate Phase-0 under-plasticity and achieve SNN
+  completion >= 0.70, mean_forgetting <= 0.15, and return > 0.0, and how does
+  this consolidation effect separate from replay coverage (per_task_fifo vs
+  reservoir)?
+hypothesis: >
+  1. Phase-0 Acquisition Recovery (H3g-Phase0): Keeping fc_in at lr = 0.01
+     during Phase 0 before scaling to 0.001 in Phases 1-2 eliminates the
+     step-0 no_memory Phase-1 Task A return drop observed in EXP-0012
+     (R_{1,0} = -0.1072 vs +0.4632 unconsolidated).
+  2. Consolidation x Coverage Separation (H3g-Success): Holding
+     replay_interval = 10 and live_td fixed, post_phase0_trunk_lr_scale = 0.1
+     stabilizes Task A/B trunk features across Phases 1-2 while retaining
+     0.1x plasticity for Task B/C, enabling per_task_fifo and/or reservoir
+     replay to clear average_final_completion >= 0.70, mean_forgetting <= 0.15,
+     and average_final_return > 0.0 across seeds [101..105]:
+     - Case A (Consolidation Sufficient): Both per_task_fifo and reservoir
+       with post_phase0_trunk_lr_scale = 0.1 clear >= 0.70 completion and
+       <= 0.15 forgetting.
+     - Case B (Consolidation + Coverage Synergy): reservoir + post_phase0 = 0.1
+       clears the gate while per_task_fifo + post_phase0 = 0.1 remains < 0.70
+       completion (and reservoir + trunk1_0 fails <= 0.15 forgetting or < 0.70
+       completion), establishing that non-tail-evicting coverage and
+       post-Phase-0 consolidation are jointly required.
+  3. Falsification Outcomes:
+     - Outcome B (Unanchored Trunk Drift Persists): H3g-Phase0 holds, yet
+       neither per_task_fifo nor reservoir with post_phase0_trunk_lr_scale = 0.1
+       clears both completion >= 0.70 and forgetting <= 0.15 -> points to
+       Phase-0 Fisher/EWC parameter-importance anchoring on fc_in.
+     - Outcome C (Late-Task Under-Plasticity): post_phase0_trunk_lr_scale = 0.1
+       depresses Phase 1/2 (Task B/C) return by > 0.25 or lowers completion
+       below unconsolidated trunk1_0 (0.587).
+mechanism_under_test:
+  - LearnerConfig.post_phase0_trunk_lr_scale = 0.1 (applies lr = learning_rate to SpikingPolicyNetwork.fc_in during Phase 0 Task A training, then scales fc_in Adam group LR to learning_rate * 0.1 at the Phase 0 -> Phase 1 boundary while keeping fc_out and extra_heads at learning_rate across all phases; 1.0 = backward-compatible default)
+  - Orthogonal 3x3 separation across trunk schedules (1.0->1.0 unconsolidated, 0.1->0.1 step-0 slow, 1.0->0.1 post-Phase-0 consolidated) and coverage arms (no_memory, per_task_fifo+interval10, reservoir+interval10) under fixed live_td (target_sync_steps = 0)
+independent_variables:
+  - fast:
+      - random_no_memory
+      - tabular_q_onehot_replay_reservoir_balanced
+      - linear_rate_task_head_no_memory_live_td
+      - linear_rate_task_head_replay_per_task_fifo_live_td_interval10
+      - linear_rate_task_head_replay_reservoir_live_td_interval10
+  - snn_unconsolidated_ctrl:
+      - snn_surrogate_task_head_no_memory_live_td_trunk1_0
+      - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_trunk1_0
+      - snn_surrogate_task_head_replay_reservoir_live_td_interval10_trunk1_0
+  - snn_step0_slow_ctrl:
+      - snn_surrogate_task_head_no_memory_live_td_step0_trunk0_1
+      - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_step0_trunk0_1
+      - snn_surrogate_task_head_replay_reservoir_live_td_interval10_step0_trunk0_1
+  - snn_post_phase0_consolidation:
+      - snn_surrogate_task_head_no_memory_live_td_postp0_trunk0_1
+      - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_postp0_trunk0_1
+      - snn_surrogate_task_head_replay_reservoir_live_td_interval10_postp0_trunk0_1
+controlled_variables:
+  - task_sequence:
+      - task_a_southeast: start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]]
+      - task_b_northeast: start=[0,4], goal=[4,0], obstacles=[[1,3],[2,2],[3,3]]
+      - task_c_center_wall: start=[0,2], goal=[4,2], obstacles=[[2,0],[2,1],[2,2],[2,3]]
+  - episodes_per_phase: 35
+  - eval_episodes_per_task: 5
+  - discount: 0.95
+  - epsilon: 0.1
+  - learning_rates:
+      tabular_q: 0.25
+      linear_rate: 0.1
+      snn_surrogate: 0.01
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - memory_capacity: 450
+  - replay_policy: "task_balanced"
+  - replay_steps_when_enabled: 1
+  - replay_interval_snn_and_linear_replay: 10
+  - replay_interval_tabular_q: 1
+  - target_sync_steps: 0
+  - trunk_schedule_values:
+      unconsolidated: {trunk_lr_scale: 1.0, post_phase0_trunk_lr_scale: 1.0}
+      step0_slow: {trunk_lr_scale: 0.1, post_phase0_trunk_lr_scale: 1.0}
+      post_phase0_slow: {trunk_lr_scale: 1.0, post_phase0_trunk_lr_scale: 0.1}
+  - seeds: [101, 102, 103, 104, 105]
+training_environment: "3-task sequential 5x5 GridWorld (split=train only in learners and EpisodicMemory; single-task from-scratch baselines run Phase 0 at trunk_lr_scale=1.0)"
+validation_environment: "None (all hyperparameters, replay_interval=10, and post_phase0_trunk_lr_scale=0.1 locked pre-run to prevent post-hoc tuning)"
+test_environment: "Seed-isolated held-out 5x5 GridWorld probes per task after each phase (split=test) with updates/memory writes/RNG drift disabled + matched single-task from-scratch baselines + seed-101 repeatability checks"
+baselines:
+  - random_no_memory
+  - tabular_q_onehot_replay_reservoir_balanced
+  - linear_rate_task_head_no_memory_live_td
+  - linear_rate_task_head_replay_per_task_fifo_live_td_interval10
+  - linear_rate_task_head_replay_reservoir_live_td_interval10
+  - snn_surrogate_task_head_no_memory_live_td_trunk1_0
+  - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_trunk1_0
+  - snn_surrogate_task_head_replay_reservoir_live_td_interval10_trunk1_0
+  - snn_surrogate_task_head_no_memory_live_td_step0_trunk0_1
+  - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_step0_trunk0_1
+  - snn_surrogate_task_head_replay_reservoir_live_td_interval10_step0_trunk0_1
+  - snn_surrogate_task_head_no_memory_live_td_postp0_trunk0_1
+matched_budgets:
+  env_episodes_per_phase: 35
+  eval_episodes_per_task: 5
+  memory_capacity: 450
+  replay_steps_per_triggered_step: 1
+  replay_interval_values: [1, 10]
+  target_sync_steps: 0
+  post_phase0_trunk_lr_scale_values: [1.0, 0.1]
+  parameter_count_disclosure: >
+    post_phase0_trunk_lr_scale adds 0 trainable parameters, 0 non-trainable
+    shadow/anchor/Fisher parameters (target_shadow_parameter_count=0 under
+    live_td), and 0 context bits. Reusing the two-group Adam optimizer
+    (fc_in vs heads) keeps exp_avg and exp_avg_sq identical at 2 * total_params
+    floats with 0 added buffer elements and updates 1 LR scalar after Phase 0.
+    Exact parameter counts logged verbatim: snn_surrogate_task_head=620
+    (224 fc_in + 396 heads); linear_rate_task_head=84; tabular_q_onehot logs
+    active table entries; random=0.
+  compute_ceiling: >
+    CPU-only, torch.set_num_threads(1), max_total_batch_wall_clock_sec=1800
+    calibrated from EXP-0012 (510.613s total across 8 SNN conditions + fast +
+    repeatability; 3-condition SNN groups ran in 143.679s-155.647s). EXP-0013
+    runs 9 SNN conditions + 5 fast controls + 2 seed-101 repeatability pairs
+    split via --group {fast, snn_unconsolidated_ctrl, snn_step0_slow_ctrl,
+    snn_post_phase0_consolidation, repeatability, all} so every SNN group
+    contains 3 conditions (<= 600s/group; expected ~560-650s total).
+primary_metrics:
+  - average_final_return
+  - average_final_completion
+  - mean_forgetting
+  - mean_transfer_vs_scratch
+secondary_metrics:
+  - per_task_final_return
+  - per_task_forgetting
+  - per_task_memory_counts
+  - phase1_task_a_return
+  - trunk_lr_scale
+  - post_phase0_trunk_lr_scale
+  - phase0_fc_in_learning_rate
+  - post_phase0_fc_in_learning_rate
+  - replay_interval
+  - replay_steps
+  - parameter_count
+  - total_env_steps
+  - wall_clock_sec
+  - transition_digest
+leakage_controls:
+  - EpisodicMemory and ReplaySampler strictly enforce split == "train".
+  - Phase boundary trigger (phase_idx == 0 -> 1) depends solely on the fixed training episode count (35 episodes of Phase 0), never on held-out split="test" metrics.
+  - replay_interval triggers solely from cumulative online training steps ((step_offset + env_steps + 1) % replay_interval == 0).
+  - Task-IL context exposes only opaque discrete task_id index (0, 1, 2) identically at train and test phase boundaries; never expose goal coordinates, obstacles, or test seeds.
+  - Task-IL results must be labeled explicitly as Task-IL and never claimed as un-cued Domain-IL or zero-shot unseen-task transfer.
+  - Held-out split="test" probes freeze weights, skip memory writes/replay, and restore learner RNG state.
+  - Zero external Allen VISp data or summary statistics are loaded or touched.
+data_needs: "None. Purely synthetic deterministic 5x5 GridWorld environments; no external downloads or licensing actions."
+compute_budget: "CPU-only, 14 conditions x 5 seeds = 70 continual runs (+ matched from-scratch baselines + 2 seed-101 repeatability pairs), aggregate ceiling 1800s wall-clock with <= 600s per --group split."
+seeds: [101, 102, 103, 104, 105]
+run_count: 70
+exclusion_rules:
+  - Exclude zero runs silently. Exclude only runs that crash, leak split != "train" records, or produce NaN/Inf weights; record any excluded run verbatim and treat protocol/determinism failures as invalidating engineering defects.
+success_vs_failure_criteria:
+  tabular_q_parity_gate: >
+    tabular_q_onehot_replay_reservoir_balanced retains average_final_completion >= 0.75
+    and mean_forgetting <= 0.05 across seeds [101..105].
+  trunk_free_control_gate: >
+    Unchanged linear_rate_task_head interval=10 controls (per_task_fifo and
+    reservoir) pass mean_forgetting <= 0.15 and average_final_completion >= 0.55
+    across seeds [101..105], while linear_rate_task_head_no_memory_live_td
+    retains 0.0000 forgetting.
+  snn_h3g_phase0_gate: >
+    snn_surrogate_task_head_no_memory_live_td_postp0_trunk0_1 maintains
+    phase1_task_a_return (R_{1,0}) within 0.10 of unconsolidated
+    snn_surrogate_task_head_no_memory_live_td_trunk1_0 and outperforms
+    step0_trunk0_1 by > +0.25 return.
+  snn_h3g_success_gate: >
+    H3g is supported only if ALL hold across seeds [101..105] on at least one
+    primary post_phase0_trunk_lr_scale = 0.1 replay arm (per_task_fifo or
+    reservoir):
+    (1) tabular_q_parity_gate, trunk_free_control_gate, and snn_h3g_phase0_gate pass;
+    (2) average_final_completion >= 0.70 AND mean_forgetting <= 0.15 AND
+        average_final_return > 0.0;
+    (3) the passing arm beats both matched unconsolidated trunk1_0 and matched
+        postp0_trunk0_1 no_memory controls on return and completion;
+    (4) seed-101 repeatability yields bitwise identical continual metrics and
+        transition_digest on both primary postp0_trunk0_1 replay arms.
+    Default retention rule: MemoryConfig.replay_interval = 1,
+    LearnerConfig.trunk_lr_scale = 1.0, and LearnerConfig.post_phase0_trunk_lr_scale = 1.0
+    MUST remain codebase defaults until this gate passes and a separate
+    owner-approved promotion updates them.
+  diagnostic_failure_rules: >
+    - Case A vs Case B separation applies only when snn_h3g_success_gate passes:
+      Case A if both per_task_fifo and reservoir pass under postp0_trunk0_1;
+      Case B if reservoir + postp0_trunk0_1 passes while per_task_fifo +
+      postp0_trunk0_1 fails completion >= 0.70 (and reservoir + trunk1_0 fails
+      forgetting <= 0.15 or completion >= 0.70).
+    - Outcome B (Unanchored Trunk Drift Persists): snn_h3g_phase0_gate passes,
+      yet neither per_task_fifo nor reservoir with post_phase0_trunk_lr_scale = 0.1
+      clears completion >= 0.70 AND forgetting <= 0.15 -> next target is Phase-0
+      diagonal Fisher/EWC parameter-importance anchoring on fc_in.
+    - Outcome C (Late-Task Under-Plasticity): post_phase0_trunk_lr_scale = 0.1
+      depresses Task B/C return by > 0.25 or drops completion below matched
+      trunk1_0 (< 0.587 under per_task_fifo).
+    - Any NaN/Inf, repeatability mismatch, split leakage, scratch-baseline
+      contamination, checkpoint round-trip mismatch, or hash regression on
+      EXP-0001..EXP-0012 invalidates completion.
+analysis_plan: >
+  Report per-condition mean, std, min, and max across seeds [101..105] plus
+  per-seed return/completion matrices; compute 3x3 schedule x coverage paired
+  within-seed contrasts isolating (a) post_phase0=0.1 vs unconsolidated 1.0
+  within per_task_fifo, reservoir, and no_memory; (b) post_phase0=0.1 vs
+  step0=0.1 within each coverage arm; and (c) reservoir vs per_task_fifo within
+  each trunk schedule; verify unchanged linear_rate and tabular_q parity; log
+  exact parameter counts, phase-0 and post-phase-0 fc_in LRs, replay_steps,
+  total_env_steps, and wall_clock_sec; verify bitwise seed-101 repeatability on
+  both primary postp0_trunk0_1 replay arms.
+expected_failure_modes:
+  - Unanchored fc_in updates at lr=0.001 under Adam may still drift across Phases 1-2 without Fisher/EWC quadratic attraction (Outcome B).
+  - Tail-focused per_task_fifo eviction may still miss Task C completion >= 0.70 while reservoir + postp0_trunk0_1 clears both completion >= 0.70 and forgetting <= 0.15 (Case B).
+  - Even after Phase-0 Task A training, lr_fc_in = 0.001 may remain too slow for Task C's distinct center-wall topology (Outcome C).
+source_ids:
+  - pytorch-install
+owner_approval: "pending"

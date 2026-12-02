@@ -1,0 +1,59 @@
+# NeuroGenesis EXP-0013 Proposal (`PROPOSED — AWAITING OWNER APPROVAL`)
+
+> **Status (`PROPOSED`):** **EXP-0012** is complete (`status: complete`) on `main` (`5692f71`). This document and [experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml](experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml) (`status: proposed`, `owner_approval: "pending"`) are a **planning-only proposal** for **EXP-0013** (`P2-17`–`P2-19`). No `EXP-0013` code has been implemented or run. Does not modify M0–M7 scope or touch external Allen `VISp` data.
+
+---
+
+## 1. Diagnosis Carrying Forward from EXP-0012 (`OBSERVED` / `DERIVED`)
+
+1. **Step-0 slow trunk LR caused un-replayed Task A under-plasticity (`EXP-0012` Outcome C):**
+   - Applying `LearnerConfig.trunk_lr_scale = 0.1` (`lr_fc_in = 0.001`) from step 0 without replay (`no_memory`) degraded Phase-1 Task A return (`R_{1,0}`) from `+0.4632` (`trunk1_0`) to `-0.1072` (`drop = +0.5704 > 0.25`) and from-scratch Task A/B mean return from `+0.6428` to `-0.0020`, tripping `Outcome_C_trunk_under_plasticity`.
+2. **Primary `per_task_fifo` + `interval10` + `trunk0_1` cleared `forgetting <= 0.15` but missed `>= 0.70` completion (`OBSERVED`):**
+   - Adding `per_task_fifo + replay_interval = 10` rescued Phase-1 Task A (`+0.7728 ± 0.0443`) and reduced forgetting to `0.1176 ± 0.4653 <= 0.15` (`+0.1005` return), **but** stayed at **`0.640` completion (`< 0.70`)** because `4/5` seeds failed `task_c_center_wall` and `seeds 101/105` lost `task_b`.
+3. **Observed non-gate signal on `reservoir` coverage (`EXP-0012` auxiliary ablation):**
+   - Under `interval10 + trunk0_1`, replacing `per_task_fifo` (`150.0/150.0/150.0` tail states) with `reservoir` (`100.6/119.2/230.2` trajectory-broad coverage) raised completion to `0.787 ± 0.173` and return to `+0.3237 ± 0.3276`, **but** left `mean_forgetting = 0.1748 ± 0.0939 > 0.15`. Treat this as an unconfirmed auxiliary observation that motivates explicitly separating **post-Phase-0 trunk consolidation** from **replay state coverage** (`per_task_fifo` vs `reservoir`) in `EXP-0013`.
+
+---
+
+## 2. Recommended Primary Mechanism for EXP-0013
+
+**Recommended Mechanism (One Mechanism Only):** **Post-Phase-0 Trunk LR Consolidation (`LearnerConfig.post_phase0_trunk_lr_scale = 0.1`, default `1.0`).**
+
+- **How it works:** Keep `fc_in` at full `learning_rate` (`0.01`) during Phase 0 (`task_a_southeast`) so the shared spiking trunk forms Task A features at normal plasticity. Immediately after the Phase 0 evaluation boundary (before Phase 1 `task_b_northeast`), scale the `fc_in` Adam parameter-group learning rate by `post_phase0_trunk_lr_scale` (`0.1` -> `0.001`), while readout heads (`fc_out` + `extra_heads`) stay at `0.01` across all phases. When `post_phase0_trunk_lr_scale == 1.0`, behavior is bitwise identical to `EXP-0001`–`EXP-0012`.
+- **Comparison against alternatives:**
+  1. **vs. EWC / Diagonal Fisher anchoring:** EWC requires computing and storing diagonal Fisher weights plus parameter anchor copies (`+448` non-trainable floats in `task_head`, `+640` in `onehot_input`), an extra Phase-0 boundary gradient-accumulation pass, a new quadratic penalty term inside `_td_update_step`, and a new regularization strength hyperparameter $\lambda$. `post_phase0_trunk_lr_scale = 0.1` adds **0 trainable parameters**, **0 shadow/Fisher/anchor weights**, **0 extra passes**, and reuses the existing two-group Adam machinery from `EXP-0012`. If `post_phase0_trunk_lr_scale = 0.1` fails under both `per_task_fifo` and `reservoir` (`Outcome B`), EWC/Fisher anchoring becomes the next cleanly isolated candidate.
+  2. **vs. Hard Phase-0 trunk freezing (`lr_fc_in = 0.0`):** Hard freezing blocks any subsequent `fc_in` feature adaptation on `task_b_northeast` and especially `task_c_center_wall` (whose center barrier `[[2,0],[2,1],[2,2],[2,3]]` differs structurally from `task_a_southeast`), whereas `post_phase0_trunk_lr_scale = 0.1` retains `10%` residual trunk plasticity for Tasks B/C while anchoring Phase-0 acquisition speed.
+- **Why this best addresses `EXP-0012` `Outcome C`:** `EXP-0012` `Outcome C` fired specifically because slowing `fc_in` at step 0 starved un-replayed Task A formation (`R_{1,0}` dropped `+0.5704`). Deferring the `0.1x` trunk scale until after Phase 0 eliminates the Phase-0 under-plasticity confound directly while pairing orthogonally with `per_task_fifo` vs `reservoir` to establish whether consolidation alone or consolidation + broader coverage passes the `>= 0.70` completion and `<= 0.15` forgetting gate.
+- **Parameter & State Disclosure:** **0 added trainable parameters**, **0 added non-trainable shadow/Fisher/anchor parameters** (`target_shadow_parameter_count = 0` under `live_td`), **0 extra Adam tensor elements** (`1,240` moment floats unchanged in `task_head` mode), and **1 scalar LR update** on Adam `param_groups[0]` at the Phase 0 -> Phase 1 boundary (`fc_in`: `0.01 -> 0.001`).
+
+---
+
+## 3. Preregistered Card Summary (`status: proposed`, `owner_approval: "pending"`)
+
+Full specification: [experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml](experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml).
+
+- **Task-IL Scope Explicit:** Conditioned learners receive **only the opaque discrete `task_id` index** (`0, 1, 2`) at train and held-out `split="test"` switches (**Task-IL only** — never un-cued Domain-IL or zero-shot unseen-task transfer).
+- **Conditions (`14` conditions × `5` seeds `[101..105]` = `70` continual runs + from-scratch baselines + `2` seed-101 repeatability pairs):**
+  - **Reference & Unchanged Trunk-Free Controls (`fast`, `5` conds):** `random_no_memory`, `tabular_q_onehot_replay_reservoir_balanced` (`interval=1`), and unchanged `linear_rate_task_head` (`no_memory_live_td`, `per_task_fifo_live_td_interval10`, `reservoir_live_td_interval10`).
+  - **3×3 SNN (`task_head`, `live_td`) Factorial Separating Trunk Schedule × Coverage (`9` conds across `3` groups of `3`):**
+    - `snn_unconsolidated_ctrl` (`1.0 -> 1.0`): `no_memory`, `per_task_fifo + i10`, `reservoir + i10`.
+    - `snn_step0_slow_ctrl` (`0.1 -> 0.1`): `no_memory`, `per_task_fifo + i10`, `reservoir + i10`.
+    - `snn_post_phase0_consolidation` (`1.0 -> 0.1`, **Primary**): `no_memory`, `per_task_fifo + i10`, `reservoir + i10`.
+- **Compute Budget (`<= 600 s`/group, `<= 1800 s` aggregate):** Calibrated from `EXP-0012` (`510.613 s` total across `8` SNN conds + `fast` + `repeatability`, max SNN group `155.647 s`). Splitting the `9` SNN conditions into three `3`-condition groups yields ~`150 s`/group and ~`575 s` total via `--group {fast, snn_unconsolidated_ctrl, snn_step0_slow_ctrl, snn_post_phase0_consolidation, repeatability, all}`.
+- **Success & Default-Retention Criteria (`OBSERVED` gate):** `H3g` succeeds only if at least one `post_phase0_trunk_lr_scale = 0.1` replay arm (`per_task_fifo` or `reservoir`) passes **`average_final_completion >= 0.70`**, **`mean_forgetting <= 0.15`**, and **`average_final_return > 0.0`**, passes `no_memory` Phase-1 Task A retention (`<= 0.10` drop vs unconsolidated `trunk1_0`), beats unconsolidated and `no_memory` controls, clears `tabular_q` + `linear_rate` gates, and matches bitwise `seed=101` repeatability on both primary replay arms. **`MemoryConfig.replay_interval = 1`, `LearnerConfig.trunk_lr_scale = 1.0`, and `LearnerConfig.post_phase0_trunk_lr_scale = 1.0` remain defaults until a separate owner-approved promotion after the gate passes.**
+
+---
+
+## 4. Small Implementation Plan (`NOT IMPLEMENTED — AWAITING OWNER APPROVAL`)
+
+| Step | Scope | Likely Files to Change | Required Tests & Gates |
+|---|---|---|---|
+| **P2-17** | Add `post_phase0_trunk_lr_scale: float = 1.0` to `LearnerConfig` (`0.0 < value <= 1.0`, reject `bool`/`NaN`/`Inf`, reject non-`snn_surrogate` `!= 1.0`, reject simultaneous `trunk_lr_scale != 1.0 and post_phase0_trunk_lr_scale != 1.0`). Omit `"post_phase0_trunk_lr_scale"` in `ExperimentConfig.to_dict()` when `== 1.0` so `EXP-0001`–`EXP-0012` `config_hash()` digests stay unchanged. Wire `split_trunk_param_groups` + `set_trunk_lr_scale(scale)` into `build_learner` / `SNNQLearner` (saving/restoring both `trunk_lr_scale` and `split_trunk_param_groups` for legacy v1/EXP-0012 checkpoint compatibility). Trigger `learner.set_trunk_lr_scale(...)` once right after `phase_idx == 0` in `continual.py` (leaving single-phase `scratch_returns` and `runner.py` at `1.0`). | `neurogenesis/config/schema.py`, `neurogenesis/learners/baselines.py`, `neurogenesis/learners/snn.py`, `neurogenesis/experiments/continual.py` | Unit tests verifying validation rules, `EXP-0001`–`EXP-0012` `ExperimentConfig.config_hash()` invariance, Phase-0 `lr_fc_in == learning_rate`, Phase-1/2 `lr_fc_in == learning_rate * post_phase0_trunk_lr_scale`, unchanged head LRs, from-scratch baseline Phase-0 invariance (`1.0x`), and checkpoint `save`/`load` both pre- and post-Phase-0 boundary plus legacy checkpoints without `post_phase0_trunk_lr_scale` / `split_trunk_param_groups`. |
+| **P2-18** | Add `experiments/run_exp0013.py` executing `--group {fast, snn_unconsolidated_ctrl, snn_step0_slow_ctrl, snn_post_phase0_consolidation, repeatability, all}`, logging `trunk_lr_scale`, `post_phase0_trunk_lr_scale`, `phase0_fc_in_lr`, `post_phase0_fc_in_lr`, `parameter_count`, and merging artifacts under gitignored `artifacts/EXP-0013/`. | `experiments/run_exp0013.py` | Smoke test `tests/smoke/test_exp0013_card_and_repeatability.py`: card YAML validation, `14`-condition group wiring (`<= 3` SNN conditions/group), `split="train"`-only memory enforcement, and bitwise deterministic `seed=101` repeatability digest on both primary `postp0_trunk0_1` arms. |
+| **P2-19** | Only after owner card approval: set card `status: approved`, execute `EXP-0013` groups (`<= 600 s`/group, `<= 1800 s` aggregate), set card `status: complete`, write `experiments/reports/EXP-0013-*.md`, update `research/CLAIMS_LEDGER.yaml` with `OBSERVED` verdict (`Case A`, `Case B`, `Outcome B`, or `Outcome C`), refresh `REPOSITORY_MANIFEST.json` and LF `SHA256SUMS.txt`. | `experiments/cards/EXP-0013-*.yaml`, `experiments/reports/EXP-0013-*.md`, `research/CLAIMS_LEDGER.yaml` | Full suite: `uv run ruff format --check .`, `uv run ruff check .`, `uv run mypy neurogenesis tests`, `uv run pytest`, `sha256sum -c SHA256SUMS.txt` on LF blobs, zero tracked artifacts/secrets. |
+
+### Key Implementation Risks & Mitigations
+1. **Risk: Breaking `EXP-0001`–`EXP-0012` config hashes or Phase-0 trajectories.** *Gate:* `ExperimentConfig.to_dict()` pops `post_phase0_trunk_lr_scale` when `== 1.0`, and `SNNQLearner` preserves single-group Adam whenever `split_trunk_param_groups=False` (`trunk_lr_scale == 1.0` and `post_phase0_trunk_lr_scale == 1.0`). (Note: `continual.py`'s local manifest hash uses `repr(learner_config)`; new `EXP-0013` runs record that separately without altering `ExperimentConfig.config_hash()`.)
+2. **Risk: Adam `load_state_dict` group-count mismatch on mid-Phase-0 checkpoints.** *Gate:* Save `split_trunk_param_groups` in `SNNQLearner.save()` and infer `bool(payload.get("split_trunk_param_groups", float(payload.get("trunk_lr_scale", 1.0)) != 1.0))` in `load()`, ensuring exact backward compatibility with `EXP-0001`–`EXP-0012` checkpoints and exact pre-/post-boundary restoration.
+3. **Risk: From-scratch baselines (`R_scratch_j`) accidentally running post-Phase-0 scaled LR.** *Gate:* Apply `set_trunk_lr_scale` strictly at `phase_idx == 0` completion in the multi-phase continual loop (`continual.py`), never inside single-task `_train_phase`, and verify via unit/integration test that `scratch_returns` keep `1.0x` LR.
+4. **Risk: Late-task under-plasticity (`Outcome C`) or unanchored Adam drift (`Outcome B`).** *Gate:* Both modes are preregistered explicitly alongside the `3x3` schedule × coverage matrix; zero post-hoc tuning is permitted.
