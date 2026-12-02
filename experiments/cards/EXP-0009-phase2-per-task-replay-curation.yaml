@@ -1,0 +1,171 @@
+id: EXP-0009
+status: proposed
+question: >
+  Under the EXP-0008 Task-IL 3-task sequential 5x5 GridWorld protocol
+  (task_a_southeast -> task_b_northeast -> task_c_center_wall, 35 train episodes/phase,
+  memory capacity = 450, task_balanced replay_steps = 1, seeds 101..105), does
+  replacing global reservoir eviction (which retains early exploratory transitions)
+  with bounded per-task recency curation (per_task_fifo, dynamically balancing
+  capacity across seen tasks without future task knowledge) eliminate the
+  replay-induced head forgetting observed on trunk-free linear_rate_task_head
+  (0.0000 -> 0.6284) and separate replay-buffer staleness from shared-trunk (fc_in)
+  drift in snn_surrogate?
+hypothesis: >
+  1. Primary (Replay Transition Curation — H3c): Evicting older transitions per seen
+     task (keeping up to capacity // k_seen most recent transitions per task under
+     per_task_fifo) removes early exploratory trajectories and preserves converged
+     late-phase transitions for task_balanced replay. On trunk-free
+     linear_rate_task_head, this will reduce mean_forgetting from EXP-0008's 0.6284
+     back toward <= 0.15 without lowering completion below no_memory (0.573).
+  2. Diagnostic Separation vs Shared-Trunk Drift:
+     - If linear_rate_task_head recovers (mean_forgetting <= 0.15) while
+       snn_surrogate_task_head + per_task_fifo still suffers >= 0.25 forgetting or
+       stays below 0.70 completion (near snn_surrogate_task_head_no_memory's 0.3428),
+       shared fc_in trunk drift is cleanly isolated as the remaining bottleneck.
+     - If linear_rate_task_head STILL suffers > 0.15 forgetting under converged
+       per_task_fifo replay, transition age alone is falsified and un-stabilized live
+       TD(0) bootstrap targets (missing target network) are implicated instead.
+     - If per_task_fifo also stabilizes snn_surrogate fc_in updates and enables
+       snn_surrogate (task_head or onehot_input) to reach >= 0.70 completion with
+       substantial forgetting reduction, H3c supports curated Task-IL replay.
+  3. Zero Parametric Advantage: per_task_fifo adds zero network parameters and keeps
+     capacity=450, replay_steps=1, learning rates, and task_balanced sampling locked.
+mechanism_under_test:
+  - EpisodicMemory eviction_policy="per_task_fifo" (balanced FIFO quota across seen task_ids, keeping total stored transitions <= 450 without knowing future task count) paired with replay_policy="task_balanced", replay_steps=1
+  - Paired Task-IL context separation modes already implemented in EXP-0008 (onehot_input and task_head; no new learner changes)
+independent_variables:
+  - reference_baseline:
+      - random_no_memory
+  - tabular_q_onehot_parity:
+      - tabular_q_onehot_replay_reservoir_balanced
+      - tabular_q_onehot_replay_per_task_fifo_balanced
+  - linear_rate_task_head_trunk_free_isolation:
+      - linear_rate_task_head_no_memory
+      - linear_rate_task_head_replay_reservoir_balanced
+      - linear_rate_task_head_replay_per_task_fifo_balanced
+  - linear_rate_onehot_ablation:
+      - linear_rate_onehot_no_memory
+      - linear_rate_onehot_replay_reservoir_balanced
+      - linear_rate_onehot_replay_per_task_fifo_balanced
+  - snn_surrogate_task_head_shared_trunk_isolation:
+      - snn_surrogate_task_head_no_memory
+      - snn_surrogate_task_head_replay_reservoir_balanced
+      - snn_surrogate_task_head_replay_per_task_fifo_balanced
+  - snn_surrogate_onehot_shared_trunk_ablation:
+      - snn_surrogate_onehot_no_memory
+      - snn_surrogate_onehot_replay_reservoir_balanced
+      - snn_surrogate_onehot_replay_per_task_fifo_balanced
+controlled_variables:
+  - task_sequence:
+      - task_a_southeast: start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]]
+      - task_b_northeast: start=[0,4], goal=[4,0], obstacles=[[1,3],[2,2],[3,3]]
+      - task_c_center_wall: start=[0,2], goal=[4,2], obstacles=[[2,0],[2,1],[2,2],[2,3]]
+  - episodes_per_phase: 35
+  - eval_episodes_per_task: 5
+  - discount: 0.95
+  - epsilon: 0.1
+  - learning_rates:
+      tabular_q: 0.25
+      linear_rate: 0.1
+      snn_surrogate: 0.01
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - memory_capacity: 450
+  - replay_policy: "task_balanced"
+  - replay_steps_when_enabled: 1
+  - seeds: [101, 102, 103, 104, 105]
+training_environment: "3-task sequential 5x5 GridWorld (split=train only in learners and EpisodicMemory)"
+validation_environment: "None (all hyperparameters frozen at EXP-0004/EXP-0008 defaults to prevent post-hoc tuning)"
+test_environment: "Seed-isolated held-out 5x5 GridWorld probes per task after each phase (split=test) with updates/memory/RNG drift disabled + matched single-task from-scratch baselines + seed-101 repeatability check"
+baselines:
+  - random_no_memory
+  - tabular_q_onehot_replay_reservoir_balanced
+  - linear_rate_task_head_no_memory
+  - linear_rate_task_head_replay_reservoir_balanced
+  - linear_rate_onehot_no_memory
+  - linear_rate_onehot_replay_reservoir_balanced
+  - snn_surrogate_task_head_no_memory
+  - snn_surrogate_task_head_replay_reservoir_balanced
+  - snn_surrogate_onehot_no_memory
+  - snn_surrogate_onehot_replay_reservoir_balanced
+matched_budgets:
+  env_episodes_per_phase: 35
+  eval_episodes_per_task: 5
+  memory_capacity: 450
+  replay_steps_per_online_step: 1
+  eviction_quota_rule: "per_task_fifo caps each seen task_id dynamically at capacity // len(seen_tasks) (with deterministic remainder distribution) so total records <= 450 and oldest transitions within the oversized/over-quota task are evicted first."
+  parameter_count_disclosure: >
+    per_task_fifo adds zero trainable weights, zero network modules, and zero context
+    bits relative to EXP-0008 modes: linear_rate_onehot=40, linear_rate_task_head=84,
+    snn_surrogate_onehot=452, snn_surrogate_task_head=620; tabular_q active table entry
+    count must be logged verbatim per condition.
+  compute_ceiling: >
+    CPU-only, torch.set_num_threads(1), max_total_batch_wall_clock_sec=1800 (30 min
+    calibrated from EXP-0008 observed 1281.221s over 7 SNN conditions + 2 repeatability
+    pairs; EXP-0009 reduces SNN conditions to 6 and mandates --group batch splitting
+    {fast, snn_onehot, snn_task_head, repeatability, all} keeping each split <= 600s).
+primary_metrics:
+  - average_final_return
+  - average_final_completion
+  - mean_forgetting
+  - mean_transfer_vs_scratch
+secondary_metrics:
+  - per_task_final_return
+  - per_task_forgetting
+  - per_task_memory_counts
+  - memory_evicted_count
+  - memory_bytes_stored
+  - parameter_count
+  - replay_steps
+  - total_env_steps
+  - wall_clock_sec
+  - transition_digest
+leakage_controls:
+  - EpisodicMemory and ReplaySampler strictly enforce split == "train" and reject split != "train".
+  - per_task_fifo partitions capacity strictly among task_ids already observed in stored records (never pre-allocating or inspecting future unseen tasks).
+  - Task-IL context continues to expose only opaque sequential task index / task_id identically at train and test phase switches; no goal coordinates, optimal paths, or test seeds are provided.
+  - These Task-IL results must not be claimed as un-cued Domain-IL or zero-shot unseen-task transfer.
+  - Held-out split="test" probes restore learner RNG state after evaluation and perform zero weight updates or memory writes.
+  - Zero external Allen VISp data or summary statistics are loaded or touched.
+data_needs: "None. Purely synthetic deterministic 5x5 GridWorld environments; no external downloads or licensing actions."
+compute_budget: "CPU-only, 15 conditions x 5 seeds = 75 continual runs (+ matched from-scratch baselines + 2 seed-101 repeatability pairs), aggregate ceiling 1800s wall-clock with --group {fast, snn_onehot, snn_task_head, repeatability, all} splitting (<= 600s per split)."
+seeds: [101, 102, 103, 104, 105]
+run_count: 75
+exclusion_rules:
+  - Exclude zero runs silently. Exclude only runs that crash, leak split != "train" transitions, leak future task counts into per_task_fifo, or produce NaN/Inf weights; record any excluded run verbatim and treat protocol/determinism breaches as invalidating engineering failures.
+success_vs_failure_criteria:
+  trunk_free_replay_gate: >
+    linear_rate_task_head_replay_per_task_fifo_balanced eliminates replay head
+    forgetting: mean_forgetting <= 0.15 (vs 0.6284 in EXP-0008 reservoir control) and
+    average_final_completion >= 0.55 (parity with 0.573 no_memory control).
+  snn_h3c_success_gate: >
+    H3c is supported for SNN continual replay only if all hold across seeds [101..105]:
+    (1) tabular_q_onehot_replay_per_task_fifo_balanced preserves average_final_completion >= 0.75
+        and mean_forgetting <= 0.05;
+    (2) best context-separated snn_surrogate + per_task_fifo_balanced achieves
+        average_final_completion >= 0.70, average_final_return > 0.0, and lowers
+        mean_forgetting by >= 0.25 relative to both its own no_memory control and
+        matched EXP-0008 reservoir_balanced baseline;
+    (3) seed-101 repeatability produces bitwise identical metrics and transition_digest.
+  diagnostic_failure_rules: >
+    - Outcome B (Trunk-Drift Isolated): trunk_free_replay_gate PASSES on
+      linear_rate_task_head, while snn_surrogate_task_head + per_task_fifo stays
+      < 0.70 completion or retains mean_forgetting >= 0.25 -> falsifies H3c for SNNs
+      and isolates shared fc_in trunk drift as primary blocker.
+    - Outcome C (Transition-Age Falsified): linear_rate_task_head + per_task_fifo
+      still has mean_forgetting > 0.15 -> proves early transition age alone was not
+      sufficient and implicates un-stabilized live TD(0) bootstrap targets.
+    - Any NaN/Inf weights, repeatability mismatch on seed=101, split leakage, or
+      mode!="per_task_fifo" regression on EXP-0001..EXP-0008 invalidates completion.
+analysis_plan: >
+  Report per-condition mean, std, min, and max across seeds [101..105] for primary and
+  secondary metrics; verify paired within-seed deltas vs reservoir_balanced and
+  no_memory controls; log per-task stored record counts and total evictions; verify
+  bitwise seed-101 repeatability on snn_surrogate_onehot_replay_per_task_fifo_balanced
+  and snn_surrogate_task_head_replay_per_task_fifo_balanced.
+expected_failure_modes:
+  - Off-policy semi-gradient TD(0) against moving live Q_live(s') without a delayed target network may still cause forgetting on linear_rate_task_head even when early transitions are evicted.
+  - Shared hidden-layer (fc_in) gradient drift in snn_surrogate may persist even with per_task_fifo replay curation and disjoint heads, keeping snn_surrogate below the 0.70 completion gate.
+  - Under Task-IL per_task_fifo, later tasks retain fewer total historical states per task (150 vs 450 in Phase 1), which could reduce state coverage if late policies collapse to narrow trajectories.
+source_ids:
+  - pytorch-install
+owner_approval: "pending"
