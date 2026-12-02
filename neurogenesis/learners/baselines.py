@@ -195,7 +195,14 @@ class LinearRateLearner:
             ]
             for _ in range(num_heads)
         ]
-        self._weights: list[list[float]] = self._head_weights[0]
+
+    @property
+    def _weights(self) -> list[list[float]]:
+        return self._head_weights[0]
+
+    @_weights.setter
+    def _weights(self, value: list[list[float]]) -> None:
+        self._head_weights[0] = value
 
     @property
     def parameter_count(self) -> int:
