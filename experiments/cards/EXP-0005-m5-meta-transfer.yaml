@@ -1,0 +1,92 @@
+id: EXP-0005
+status: complete # executed after preregistration; hypothesis and metrics unchanged
+question: >
+  Carrying forward EXP-0004 (where reservoir+task_balanced replay helped
+  linear_rate, hurt tabular_q via 6D observation aliasing, and did not rescue
+  sparse-reward snn_rstdp), does a slow-timescale bounded MetaController
+  adjusting whitelisted hyperparameters (learning_rate, replay_steps, and for
+  R-STDP eligibility_lr and tau_e_ms) improve final retention, forgetting, or
+  cross-task/cross-environment transfer compared to a frozen incumbent under
+  matched interaction, memory, and seed budgets across (1) the fixed 3-task M4
+  sequence, (2) a 3-task held-out generated 5x5 sequence, and (3) a
+  cross-environment 4x4 procedural curriculum -> 5x5 held-out sequence?
+hypothesis: >
+  1. On linear_rate and snn_surrogate with reservoir+task_balanced replay, slow
+     bounded meta-updates with regression rollback will remain within safe
+     bounds and execute identically across repeated runs with the same seed.
+  2. Whether the simple slow coordinate hill-climber outperforms the frozen
+     incumbent across short 30-episode phases is an empirical question; if the
+     meta-controller matches or underperforms the frozen incumbent due to
+     noisy per-episode training signals or phase switches, that negative result
+     will be reported honestly.
+  3. Consistent with EXP-0004, bounded meta-adjustments to eligibility_lr and
+     tau_e_ms alone are unlikely to rescue sparse-reward snn_rstdp maze solving.
+  4. Cross-environment pretraining on 4x4 procedural tasks followed by 5x5
+     held-out tasks tests whether normalized 6D state representations transfer
+     across grid geometries without test leakage.
+mechanism_under_test:
+  - Slow-timescale MetaController (update_interval_episodes=5, regression_tolerance=0.02, whitelisted bounded parameters only)
+  - Frozen incumbent control (identical initial hyperparameters, meta disabled)
+  - Disjoint-seed procedural curriculum generator (train 4x4 base_seed=5000 vs held-out test 5x5 base_seed=9000)
+independent_variables:
+  - task_suites:
+      - fixed_m4_sequence (3 tasks: task_a_southeast -> task_b_northeast -> task_c_center_wall)
+      - heldout_generated_sequence (3 held-out 5x5 tasks, split=test, base_seed=9000)
+      - cross_env_4x4_to_5x5 (3 train 4x4 procedural tasks base_seed=5000 -> 3 held-out 5x5 test tasks base_seed=9000)
+  - learner_pairs:
+      - random_reference (non-learning floor on fixed_m4 and heldout_generated)
+      - linear_rate_frozen vs linear_rate_meta (learning_rate in [0.05, 0.25], replay_steps in [0, 2])
+      - snn_surrogate_frozen vs snn_surrogate_meta (learning_rate in [0.005, 0.03], replay_steps in [0, 2])
+      - snn_rstdp_frozen vs snn_rstdp_meta (eligibility_lr in [0.02, 0.15], tau_e_ms in [50.0, 250.0], replay_steps in [0, 2])
+controlled_variables:
+  - episodes_per_phase: 30
+  - eval_episodes_per_task: 5
+  - discount: 0.95
+  - epsilon: 0.1
+  - memory_capacity: 450
+  - eviction_policy: "reservoir"
+  - replay_policy: "task_balanced"
+  - initial_replay_steps: 1
+  - meta_update_interval_episodes: 5
+  - meta_regression_tolerance: 0.02
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - seeds: [101, 102, 103, 104, 105]
+training_environment: "Suite-specific split=train episodes; cross-env suite uses 4x4 procedural split=train curriculum (base_seed=5000)"
+validation_environment: "Config/meta bounds verified offline; split=test never exposed to MetaController"
+test_environment: "Seed-isolated held-out split=test probes per task after each phase; heldout_generated tasks from taskgen_test namespace (base_seed=9000)"
+baselines:
+  - random_reference
+  - linear_rate_frozen
+  - snn_surrogate_frozen
+  - snn_rstdp_frozen
+primary_metrics:
+  - average_final_return
+  - average_final_completion
+  - mean_forgetting
+  - mean_transfer_vs_scratch
+  - heldout_5x5_zero_shot_transfer
+secondary_metrics:
+  - meta_change_count
+  - meta_rollback_count
+  - replay_steps
+  - total_env_steps
+  - wall_clock_sec
+compute_budget: "CPU-only, 5 seeds x 20 suite-condition runs x 3 or 6 sequential phases x 30 episodes (+ matched scratch baselines)"
+seeds: [101, 102, 103, 104, 105]
+run_count: 100
+exclusion_rules:
+  - Exclude only runs that crash, violate split/test-leakage checks, or produce NaN/Inf metrics; log failures verbatim.
+analysis_plan: >
+  For every suite (fixed_m4, heldout_generated, cross_env_4x4_to_5x5), report
+  5-seed mean and std of final return, completion, forgetting, transfer vs
+  scratch, zero-shot transfer onto held-out 5x5 tasks, meta-change/rollback
+  counts, replay steps, env steps, and wall-clock seconds. Verify identical
+  seed-101 repeatability (metrics and meta-change log) twice in a row.
+expected_failure_modes:
+  - Meta-controller updates based on noisy train episode returns may trigger rollbacks or fail to beat the tuned frozen incumbent over 30-episode phases
+  - Sparse-reward snn_rstdp may stay near the random floor even with meta-updated eligibility_lr and tau_e_ms
+  - 4x4 -> 5x5 pretraining may yield limited or negative transfer because 6D normalized coordinates without goal encoding alias across task layouts
+source_ids:
+  - snntorch
+  - pytorch-install
+owner_approval: "approved-for-m5-meta-curriculum"
