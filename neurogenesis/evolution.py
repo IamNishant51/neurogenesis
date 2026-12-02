@@ -5,10 +5,16 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import subprocess
+import sys
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import torch
 import yaml
 
 from neurogenesis.config.schema import (
@@ -24,6 +30,25 @@ from neurogenesis.config.schema import (
     PredictionConfig,
     SNNConfig,
 )
+from neurogenesis.curriculum import (
+    generate_heldout_eval_tasks,
+    task_signature,
+)
+from neurogenesis.experiments.continual import (
+    TaskSpec,
+    _evaluate_task,
+    compute_continual_metrics,
+    default_continual_tasks,
+)
+from neurogenesis.experiments.manifest import file_sha256
+from neurogenesis.experiments.seeds import derive_seed
+from neurogenesis.learners.baselines import (
+    LinearRateLearner,
+    Policy,
+    RandomPolicy,
+    TabularQLearner,
+)
+from neurogenesis.learners.snn import SNNQLearner
 
 CANDIDATE_SCHEMA_VERSION = 1
 EVALUATION_VERSION = "m7-eval-v1"
@@ -521,3 +546,573 @@ def build_candidate_manifest(
         rationale=spec.rationale,
     )
     return candidate_cfg, manifest
+
+
+class CandidateIsolationError(RuntimeError):
+    """Raised when candidate execution violates isolation, checksum, or resource boundaries."""
+
+
+_SAFE_OS_ENV_KEYS: tuple[str, ...] = (
+    "COMSPEC",
+    "LANG",
+    "LC_ALL",
+    "PATH",
+    "PATHEXT",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "VIRTUAL_ENV",
+    "WINDIR",
+)
+
+
+def learner_config_from_dict(raw: dict[str, Any]) -> LearnerConfig:
+    """Reconstruct a validated LearnerConfig from a plain dictionary."""
+    kwargs: dict[str, Any] = dict(raw)
+    if kwargs.get("snn") is not None:
+        kwargs["snn"] = SNNConfig(**kwargs["snn"])
+    if kwargs.get("plasticity") is not None:
+        kwargs["plasticity"] = PlasticityConfig(**kwargs["plasticity"])
+    if kwargs.get("prediction") is not None:
+        kwargs["prediction"] = PredictionConfig(**kwargs["prediction"])
+    if kwargs.get("exploration") is not None:
+        kwargs["exploration"] = ExplorationConfig(**kwargs["exploration"])
+    if kwargs.get("memory") is not None:
+        kwargs["memory"] = MemoryConfig(**kwargs["memory"])
+    if kwargs.get("meta") is not None:
+        meta_raw = dict(kwargs["meta"])
+        if meta_raw.get("bounds") is not None:
+            meta_raw["bounds"] = tuple(MetaBound(**b) for b in meta_raw["bounds"])
+        kwargs["meta"] = MetaControllerConfig(**meta_raw)
+    return LearnerConfig(**kwargs)
+
+
+def count_learner_parameters(learner: Policy) -> int:
+    """Count learnable/stored numerical state entries for budget and complexity tracking."""
+    if isinstance(learner, SNNQLearner):
+        return sum(int(p.numel()) for p in learner.network.parameters())
+    if isinstance(learner, LinearRateLearner):
+        return sum(len(row) for row in learner._weights)
+    if isinstance(learner, TabularQLearner):
+        return sum(len(row) for row in learner._q_table.values())
+    return 0
+
+
+def save_policy_checkpoint(
+    learner: Policy,
+    config: LearnerConfig,
+    base_path: str | Path,
+) -> Path:
+    """Serialize policy weights/tables without arbitrary pickle payloads."""
+    target = Path(base_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(learner, SNNQLearner):
+        pt_path = target.with_suffix(".pt")
+        learner.save(pt_path)
+        return pt_path
+    json_path = target.with_suffix(".json")
+    payload: dict[str, Any]
+    if isinstance(learner, LinearRateLearner):
+        payload = {
+            "schema_version": 1,
+            "kind": config.kind,
+            "observation_dim": learner.observation_dim,
+            "action_count": learner.action_count,
+            "learning_rate": learner.learning_rate,
+            "discount": learner.discount,
+            "epsilon": learner.epsilon,
+            "weights": learner._weights,
+        }
+    elif isinstance(learner, TabularQLearner):
+        payload = {
+            "schema_version": 1,
+            "kind": config.kind,
+            "action_count": learner.action_count,
+            "learning_rate": learner.learning_rate,
+            "discount": learner.discount,
+            "epsilon": learner.epsilon,
+            "q_table": [[list(k), list(v)] for k, v in learner._q_table.items()],
+        }
+    elif isinstance(learner, RandomPolicy):
+        payload = {
+            "schema_version": 1,
+            "kind": "random",
+            "action_count": learner.action_count,
+        }
+    else:
+        raise CandidateIsolationError(f"Unsupported learner type for checkpoint: {type(learner)}")
+    json_path.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8", newline="\n")
+    return json_path
+
+
+def load_policy_checkpoint(path: str | Path, expected_config: LearnerConfig) -> Policy:
+    """Restore an inference-only Policy from a verified checkpoint."""
+    ckpt = Path(path)
+    if not ckpt.is_file():
+        raise CandidateIsolationError(f"Missing candidate checkpoint: {ckpt}")
+    if expected_config.kind.startswith("snn_"):
+        if ckpt.suffix != ".pt":
+            raise CandidateIsolationError(f"Expected .pt checkpoint for {expected_config.kind}.")
+        learner = SNNQLearner.load(ckpt)
+        if expected_config.snn is not None and learner.network.config != expected_config.snn:
+            raise CandidateIsolationError("Loaded SNN checkpoint config does not match manifest.")
+        for name, tensor in learner.network.state_dict().items():
+            if not bool(torch.isfinite(tensor).all().item()):
+                raise CandidateIsolationError(f"Non-finite weights detected in {name}.")
+        learner.reset_episode()
+        return learner
+
+    if ckpt.suffix != ".json":
+        raise CandidateIsolationError(f"Expected .json checkpoint for {expected_config.kind}.")
+    payload = json.loads(ckpt.read_text(encoding="utf-8"))
+    if int(payload.get("schema_version", -1)) != 1 or payload.get("kind") != expected_config.kind:
+        raise CandidateIsolationError("Candidate checkpoint kind/version mismatch.")
+    if expected_config.kind == "linear_rate":
+        weights = payload["weights"]
+        if not isinstance(weights, list) or not all(
+            isinstance(row, list) and all(math.isfinite(float(w)) for w in row) for row in weights
+        ):
+            raise CandidateIsolationError("Invalid or non-finite linear_rate weights.")
+        policy = LinearRateLearner(
+            observation_dim=int(payload["observation_dim"]),
+            action_count=int(payload["action_count"]),
+            learning_rate=float(payload["learning_rate"]),
+            discount=float(payload["discount"]),
+            epsilon=float(payload["epsilon"]),
+            seed=0,
+        )
+        policy._weights = [[float(w) for w in row] for row in weights]
+        return policy
+    if expected_config.kind == "tabular_q":
+        q_policy = TabularQLearner(
+            action_count=int(payload["action_count"]),
+            learning_rate=float(payload["learning_rate"]),
+            discount=float(payload["discount"]),
+            epsilon=float(payload["epsilon"]),
+            seed=0,
+        )
+        for state_key, q_vals in payload["q_table"]:
+            vals = [float(v) for v in q_vals]
+            if not all(math.isfinite(v) for v in vals):
+                raise CandidateIsolationError("Non-finite tabular_q entry detected.")
+            q_policy._q_table[tuple(float(x) for x in state_key)] = vals
+        return q_policy
+    if expected_config.kind == "random":
+        return RandomPolicy(action_count=int(payload["action_count"]), seed=0)
+    raise CandidateIsolationError(f"Unsupported checkpoint kind: {expected_config.kind!r}")
+
+
+def build_isolated_worker_env(workspace_dir: Path) -> dict[str, str]:
+    """Construct a credential-free, proxy-blocked OS environment for candidate workers."""
+    tmp_dir = (workspace_dir / "tmp").resolve()
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    env: dict[str, str] = {}
+    for key in _SAFE_OS_ENV_KEYS:
+        if key in os.environ:
+            env[key] = os.environ[key]
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    existing_py = os.environ.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{existing_py}" if existing_py else repo_root
+    env["HOME"] = str(tmp_dir)
+    env["USERPROFILE"] = str(tmp_dir)
+    env["TMP"] = str(tmp_dir)
+    env["TEMP"] = str(tmp_dir)
+    env["TMPDIR"] = str(tmp_dir)
+    env["PYTHONNOUSERSITE"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["NEUROGENESIS_ISOLATED_WORKER"] = "1"
+    env["NEUROGENESIS_NETWORK_DISABLED"] = "1"
+    env["OMP_NUM_THREADS"] = "1"
+    env["MKL_NUM_THREADS"] = "1"
+    env["HTTP_PROXY"] = "http://127.0.0.1:0"
+    env["HTTPS_PROXY"] = "http://127.0.0.1:0"
+    env["NO_PROXY"] = ""
+    return env
+
+
+def _verify_worker_outputs(out_dir: Path, limits: CandidateResourceLimits) -> dict[str, Any]:
+    checksums_path = out_dir / "worker_checksums.sha256"
+    report_path = out_dir / "worker_report.json"
+    if not checksums_path.is_file() or not report_path.is_file():
+        raise CandidateIsolationError("Candidate worker did not produce required report/checksums.")
+
+    resolved_root = out_dir.resolve()
+    total_bytes = 0
+    recorded: dict[str, str] = {}
+    for line in checksums_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        digest, rel = line.split("  ", 1)
+        target = (out_dir / rel).resolve()
+        if resolved_root not in target.parents or not target.is_file():
+            raise CandidateIsolationError(f"Invalid or escaping artifact path: {rel!r}")
+        if file_sha256(target) != digest:
+            raise CandidateIsolationError(f"Checksum mismatch on candidate artifact {rel!r}.")
+        recorded[rel] = digest
+        total_bytes += target.stat().st_size
+
+    if total_bytes > limits.max_artifact_bytes:
+        raise CandidateIsolationError(
+            f"Candidate artifacts ({total_bytes} B) exceed limit ({limits.max_artifact_bytes} B)."
+        )
+    report: dict[str, Any] = json.loads(report_path.read_text(encoding="utf-8"))
+    if int(report.get("total_env_steps", 0)) > limits.max_total_env_steps:
+        raise CandidateIsolationError("Candidate worker reported env steps above hard limit.")
+    if float(report.get("wall_clock_sec", 0.0)) > limits.max_wall_clock_sec:
+        raise CandidateIsolationError("Candidate worker wall-clock exceeded hard limit.")
+    return report
+
+
+def _serialize_train_tasks(tasks: tuple[TaskSpec, ...]) -> list[dict[str, Any]]:
+    return [
+        {
+            "task_id": t.task_id,
+            "environment": {
+                "width": t.environment.width,
+                "height": t.environment.height,
+                "max_steps": t.environment.max_steps,
+                "start": list(t.environment.start),
+                "goal": list(t.environment.goal),
+                "obstacles": [list(o) for o in t.environment.obstacles],
+                "step_penalty": t.environment.step_penalty,
+                "goal_reward": t.environment.goal_reward,
+            },
+        }
+        for t in tasks
+    ]
+
+
+def run_candidate_worker_isolated(
+    *,
+    candidate_id: str,
+    candidate_cfg: LearnerConfig,
+    train_tasks: tuple[TaskSpec, ...],
+    seed: int,
+    episodes_per_phase: int,
+    limits: CandidateResourceLimits,
+    workspace_dir: Path,
+    protected_paths: Sequence[Path] = (),
+) -> tuple[Path, dict[str, Any]]:
+    """Run candidate training in a scrubbed, network-disabled isolated subprocess."""
+    workspace = workspace_dir.resolve()
+    input_dir = workspace / "input"
+    out_dir = workspace / "outputs"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    job_path = input_dir / "job.json"
+    if job_path.exists():
+        job_path.chmod(0o644)
+    job_payload = {
+        "schema_version": 1,
+        "split": "train",
+        "candidate_id": candidate_id,
+        "candidate_config": asdict(candidate_cfg),
+        "expected_config_hash": _incumbent_config_hash(candidate_cfg),
+        "seed": seed,
+        "episodes_per_phase": episodes_per_phase,
+        "train_tasks": _serialize_train_tasks(train_tasks),
+        "resource_limits": asdict(limits),
+    }
+    job_path.write_text(json.dumps(job_payload, indent=2), encoding="utf-8", newline="\n")
+    job_path.chmod(0o444)
+
+    repo_root = Path(__file__).resolve().parent.parent
+    default_protected = [
+        repo_root / "neurogenesis" / "evolution.py",
+        repo_root / "neurogenesis" / "evolution_worker.py",
+        repo_root / "neurogenesis" / "experiments" / "continual.py",
+    ]
+    watch_paths = [p for p in (*default_protected, *protected_paths) if p.exists()]
+    before_hashes = {p: file_sha256(p) for p in watch_paths}
+
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "neurogenesis.evolution_worker",
+                "--job",
+                str(job_path),
+                "--out",
+                str(out_dir),
+            ],
+            cwd=str(workspace),
+            env=build_isolated_worker_env(workspace),
+            capture_output=True,
+            text=True,
+            timeout=limits.max_wall_clock_sec,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CandidateIsolationError(
+            f"Candidate {candidate_id!r} exceeded timeout ({limits.max_wall_clock_sec}s)."
+        ) from exc
+
+    for path, pre_hash in before_hashes.items():
+        if file_sha256(path) != pre_hash:
+            raise CandidateIsolationError(f"Protected file modified during candidate run: {path}")
+    if proc.returncode != 0:
+        raise CandidateIsolationError(
+            f"Candidate worker exited with code {proc.returncode}: {proc.stderr.strip()}"
+        )
+    report = _verify_worker_outputs(out_dir, limits)
+    return out_dir, report
+
+
+@dataclass(frozen=True)
+class CandidateEvaluationResult:
+    """Independent held-out evaluation result computed outside the candidate workspace."""
+
+    candidate_id: str
+    candidate_config_hash: str
+    parent_incumbent_hash: str
+    evaluation_version: str
+    seed: int
+    average_final_return: float
+    average_final_completion: float
+    mean_forgetting: float
+    mean_zero_shot_transfer: float
+    mean_transfer_vs_scratch: float
+    heldout_unseen_return: float
+    heldout_unseen_completion: float
+    random_completion_floor: float
+    incumbent_final_return: float
+    incumbent_final_completion: float
+    incumbent_heldout_unseen_completion: float
+    delta_return_vs_incumbent: float
+    delta_completion_vs_incumbent: float
+    delta_completion_vs_random: float
+    wall_clock_sec: float
+    incumbent_wall_clock_sec: float
+    total_env_steps: int
+    parameter_count: int
+    incumbent_parameter_count: int
+    transition_digest: str
+    manifest_path: str
+    evaluation_path: str
+    isolation_verified: bool
+    tests_passed: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize evaluation metrics to JSON-compatible mapping."""
+        return asdict(self)
+
+
+def score_worker_outputs_independently(
+    *,
+    outputs_dir: Path,
+    learner_cfg: LearnerConfig,
+    train_tasks: tuple[TaskSpec, ...],
+    heldout_tasks: tuple[TaskSpec, ...],
+    seed: int,
+    eval_episodes: int,
+    limits: CandidateResourceLimits | None = None,
+) -> dict[str, Any]:
+    """Compute held-out test metrics strictly from verified candidate checkpoints."""
+    active_limits = limits or CandidateResourceLimits()
+    report = _verify_worker_outputs(outputs_dir, active_limits)
+    if str(report.get("config_hash", "")) != _incumbent_config_hash(learner_cfg):
+        raise CandidateIsolationError("Worker config hash does not match expected LearnerConfig.")
+    ckpt_map: dict[str, str] = dict(report["checkpoint_paths"])
+
+    k = len(train_tasks)
+    checkpoints: list[Policy] = []
+    for p in range(k + 1):
+        rel = ckpt_map[f"phase_{p}"]
+        checkpoints.append(load_policy_checkpoint(outputs_dir / rel, learner_cfg))
+
+    return_matrix: list[list[float]] = []
+    completion_matrix: list[list[float]] = []
+    for policy in checkpoints:
+        r_row: list[float] = []
+        c_row: list[float] = []
+        for task in train_tasks:
+            ret, comp = _evaluate_task(policy, task, base_seed=seed, eval_episodes=eval_episodes)
+            r_row.append(ret)
+            c_row.append(comp)
+        return_matrix.append(r_row)
+        completion_matrix.append(c_row)
+
+    scratch_returns: list[float] = [return_matrix[1][0]]
+    for j in range(1, k):
+        s_policy = load_policy_checkpoint(outputs_dir / ckpt_map[f"scratch_{j}"], learner_cfg)
+        s_ret, _ = _evaluate_task(
+            s_policy, train_tasks[j], base_seed=seed, eval_episodes=eval_episodes
+        )
+        scratch_returns.append(s_ret)
+
+    metrics = compute_continual_metrics(
+        return_matrix, completion_matrix, scratch_returns, train_tasks
+    )
+    final_policy = checkpoints[-1]
+    unseen_returns: list[float] = []
+    unseen_completions: list[float] = []
+    for task in heldout_tasks:
+        ret, comp = _evaluate_task(final_policy, task, base_seed=seed, eval_episodes=eval_episodes)
+        unseen_returns.append(ret)
+        unseen_completions.append(comp)
+
+    return {
+        "metrics": metrics,
+        "heldout_unseen_return": round(sum(unseen_returns) / len(unseen_returns), 6),
+        "heldout_unseen_completion": round(sum(unseen_completions) / len(unseen_completions), 6),
+        "wall_clock_sec": float(report["wall_clock_sec"]),
+        "total_env_steps": int(report["total_env_steps"]),
+        "parameter_count": int(report["parameter_count"]),
+        "transition_digest": str(report["transition_digest"]),
+    }
+
+
+def evaluate_candidate_isolated(
+    *,
+    incumbent: LearnerConfig,
+    spec: CandidateMutationSpec,
+    evolution_root: Path,
+    seed: int = 101,
+    heldout_seed: int = 9000,
+    episodes_per_phase: int = 10,
+    eval_episodes: int = 3,
+    train_tasks: tuple[TaskSpec, ...] | None = None,
+    heldout_tasks: tuple[TaskSpec, ...] | None = None,
+    incumbent_scores: dict[str, Any] | None = None,
+    protected_paths: Sequence[Path] = (),
+    tests_passed: bool = True,
+) -> CandidateEvaluationResult:
+    """Execute candidate in isolation, score independently, and compare vs frozen incumbent."""
+    active_train_tasks = train_tasks or default_continual_tasks()
+    active_heldout_tasks = heldout_tasks or tuple(
+        g.task_spec for g in generate_heldout_eval_tasks(3, base_seed=heldout_seed, split="test")
+    )
+    train_sigs = {task_signature(t.environment) for t in active_train_tasks}
+    train_ids = {t.task_id for t in active_train_tasks}
+    for ht in active_heldout_tasks:
+        if ht.task_id in train_ids or task_signature(ht.environment) in train_sigs:
+            raise CandidateIsolationError(f"Held-out task {ht.task_id!r} overlaps training tasks.")
+
+    workspace_dir = evolution_root / "workspaces" / f"{spec.candidate_id}-seed{seed}"
+    eval_dir = evolution_root / "evaluations" / f"{spec.candidate_id}-seed{seed}"
+    eval_dir.mkdir(parents=True, exist_ok=True)
+
+    seeds = {
+        "train_seed": seed,
+        "heldout_eval_seed": heldout_seed,
+        "worker_seed": derive_seed(seed, "train", "continual_learner"),
+    }
+    manifest_path = eval_dir / "candidate_manifest.yaml"
+    eval_path = eval_dir / "independent_evaluation.json"
+    candidate_cfg, manifest = build_candidate_manifest(
+        incumbent,
+        spec,
+        seeds=seeds,
+        artifact_paths={
+            "workspace_dir": str(workspace_dir),
+            "manifest_path": str(manifest_path),
+            "evaluation_path": str(eval_path),
+        },
+    )
+    manifest.save_yaml(manifest_path)
+
+    cand_out_dir, _ = run_candidate_worker_isolated(
+        candidate_id=spec.candidate_id,
+        candidate_cfg=candidate_cfg,
+        train_tasks=active_train_tasks,
+        seed=seed,
+        episodes_per_phase=episodes_per_phase,
+        limits=spec.resource_limits,
+        workspace_dir=workspace_dir,
+        protected_paths=protected_paths,
+    )
+    cand_scores = score_worker_outputs_independently(
+        outputs_dir=cand_out_dir,
+        learner_cfg=candidate_cfg,
+        train_tasks=active_train_tasks,
+        heldout_tasks=active_heldout_tasks,
+        seed=seed,
+        eval_episodes=eval_episodes,
+        limits=spec.resource_limits,
+    )
+
+    resolved_inc_scores = incumbent_scores
+    if resolved_inc_scores is None:
+        inc_ws = (
+            evolution_root
+            / "workspaces"
+            / f"incumbent-{_incumbent_config_hash(incumbent)[:8]}-seed{seed}"
+        )
+        inc_out, _ = run_candidate_worker_isolated(
+            candidate_id="frozen-incumbent",
+            candidate_cfg=incumbent,
+            train_tasks=active_train_tasks,
+            seed=seed,
+            episodes_per_phase=episodes_per_phase,
+            limits=spec.resource_limits,
+            workspace_dir=inc_ws,
+            protected_paths=protected_paths,
+        )
+        resolved_inc_scores = score_worker_outputs_independently(
+            outputs_dir=inc_out,
+            learner_cfg=incumbent,
+            train_tasks=active_train_tasks,
+            heldout_tasks=active_heldout_tasks,
+            seed=seed,
+            eval_episodes=eval_episodes,
+            limits=spec.resource_limits,
+        )
+
+    random_policy = RandomPolicy(action_count=4, seed=derive_seed(seed, "test", "random_floor"))
+    rand_comps = [
+        _evaluate_task(random_policy, t, base_seed=seed, eval_episodes=eval_episodes)[1]
+        for t in active_train_tasks
+    ]
+    random_floor = round(sum(rand_comps) / len(rand_comps), 6)
+
+    cm = cand_scores["metrics"]
+    im = resolved_inc_scores["metrics"]
+    result = CandidateEvaluationResult(
+        candidate_id=spec.candidate_id,
+        candidate_config_hash=manifest.candidate_config_hash,
+        parent_incumbent_hash=manifest.parent_incumbent_hash,
+        evaluation_version=EVALUATION_VERSION,
+        seed=seed,
+        average_final_return=float(cm["average_final_return"]),
+        average_final_completion=float(cm["average_final_completion"]),
+        mean_forgetting=float(cm["mean_forgetting"]),
+        mean_zero_shot_transfer=float(cm["mean_zero_shot_transfer"]),
+        mean_transfer_vs_scratch=float(cm["mean_transfer_vs_scratch"]),
+        heldout_unseen_return=float(cand_scores["heldout_unseen_return"]),
+        heldout_unseen_completion=float(cand_scores["heldout_unseen_completion"]),
+        random_completion_floor=random_floor,
+        incumbent_final_return=float(im["average_final_return"]),
+        incumbent_final_completion=float(im["average_final_completion"]),
+        incumbent_heldout_unseen_completion=float(resolved_inc_scores["heldout_unseen_completion"]),
+        delta_return_vs_incumbent=round(
+            float(cm["average_final_return"]) - float(im["average_final_return"]), 6
+        ),
+        delta_completion_vs_incumbent=round(
+            float(cm["average_final_completion"]) - float(im["average_final_completion"]), 6
+        ),
+        delta_completion_vs_random=round(float(cm["average_final_completion"]) - random_floor, 6),
+        wall_clock_sec=float(cand_scores["wall_clock_sec"]),
+        incumbent_wall_clock_sec=float(resolved_inc_scores["wall_clock_sec"]),
+        total_env_steps=int(cand_scores["total_env_steps"]),
+        parameter_count=int(cand_scores["parameter_count"]),
+        incumbent_parameter_count=int(resolved_inc_scores["parameter_count"]),
+        transition_digest=str(cand_scores["transition_digest"]),
+        manifest_path=str(manifest_path),
+        evaluation_path=str(eval_path),
+        isolation_verified=True,
+        tests_passed=tests_passed,
+    )
+    eval_path.write_text(
+        json.dumps(
+            {
+                **result.to_dict(),
+                "evaluated_at_utc": datetime.now(UTC).isoformat(),
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return result
