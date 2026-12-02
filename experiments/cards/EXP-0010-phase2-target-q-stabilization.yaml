@@ -1,5 +1,5 @@
 id: EXP-0010
-status: proposed
+status: complete
 question: >
   Under the EXP-0008/EXP-0009 Task-IL 3-task sequential 5x5 GridWorld protocol
   (task_a_southeast -> task_b_northeast -> task_c_center_wall, 35 train episodes/phase,
@@ -172,4 +172,4 @@ expected_failure_modes:
   - Off-policy 1:1 replay at lr=0.1 on bounded 7D tanh units may still overshoot even with frozen targets (Outcome C).
 source_ids:
   - pytorch-install
-owner_approval: "pending"
+owner_approval: "approved by IamNishant51 on 2026-12-02"

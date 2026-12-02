@@ -210,12 +210,19 @@ class SNNQLearner:
         epsilon: float = 0.1,
         trainable: bool = True,
         num_heads: int = 1,
+        target_sync_steps: int = 0,
         seed: int = 0,
     ) -> None:
         if num_heads < 1:
             raise ValueError("num_heads must be >= 1.")
         if num_heads > 1 and plasticity_config is not None and plasticity_config.enabled:
             raise ValueError("task_head mode does not support local plasticity.")
+        if (
+            isinstance(target_sync_steps, bool)
+            or not isinstance(target_sync_steps, int)
+            or target_sync_steps < 0
+        ):
+            raise ValueError("target_sync_steps must be an integer >= 0.")
         self.observation_dim = observation_dim
         self.action_count = action_count
         self.num_heads = num_heads
@@ -278,6 +285,12 @@ class SNNQLearner:
             self.trainable = trainable
             self.plasticity_rule = "surrogate" if trainable else "fixed"
 
+        if target_sync_steps > 0 and not self.trainable:
+            raise ValueError("target_sync_steps > 0 is only supported for trainable surrogate SNN.")
+        self.target_sync_steps = target_sync_steps
+        self._td_update_count = 0
+        self._target_sync_count = 0
+
         self._rng = random.Random(seed)
         self.network = SpikingPolicyNetwork(
             input_dim=observation_dim,
@@ -289,6 +302,18 @@ class SNNQLearner:
         if not self.trainable:
             for param in self.network.parameters():
                 param.requires_grad_(False)
+        self._target_network: SpikingPolicyNetwork | None = None
+        if self.target_sync_steps > 0:
+            self._target_network = SpikingPolicyNetwork(
+                input_dim=observation_dim,
+                output_dim=action_count,
+                config=snn_config,
+                num_heads=num_heads,
+                seed=seed,
+            )
+            for param in self._target_network.parameters():
+                param.requires_grad_(False)
+            self._target_network.load_state_dict(self.network.state_dict())
         self._optimizer = (
             torch.optim.Adam(self.network.parameters(), lr=learning_rate)
             if self.trainable
@@ -356,11 +381,12 @@ class SNNQLearner:
             self._last_prediction_error = 0.0
             self._last_intrinsic_reward = self._exploration.compute_intrinsic_reward(None)
         effective_reward = float(reward) + self._last_intrinsic_reward
+        target_net = self._target_network if self._target_network is not None else self.network
         with torch.no_grad():
             if terminated:
                 next_max = 0.0
             else:
-                next_res = self.network(
+                next_res = target_net(
                     next_obs_t,
                     initial_state=self._post_act_state,
                     persist_state=False,
@@ -413,11 +439,12 @@ class SNNQLearner:
         obs_t = torch.tensor(observation, dtype=torch.float32)
         next_obs_t = torch.tensor(next_observation, dtype=torch.float32)
         zero_state = self._zero_lif_state()
+        target_net = self._target_network if self._target_network is not None else self.network
         with torch.no_grad():
             if terminated:
                 next_max = 0.0
             else:
-                next_res = self.network(
+                next_res = target_net(
                     next_obs_t,
                     initial_state=zero_state,
                     persist_state=False,
@@ -541,7 +568,35 @@ class SNNQLearner:
                 for p, b in zip(self.network.parameters(), before, strict=True)
             )
             self._last_update_norm = sq_diff**0.5
+        self._td_update_count += 1
+        if self.target_sync_steps > 0 and self._td_update_count % self.target_sync_steps == 0:
+            self.sync_target()
         return abs(target - float(q_cur.detach().item()))
+
+    def sync_target(self) -> None:
+        """Hard-copy live network parameters into the frozen target snapshot."""
+        if self._target_network is None:
+            return
+        with torch.no_grad():
+            for target_param, live_param in zip(
+                self._target_network.parameters(),
+                self.network.parameters(),
+                strict=True,
+            ):
+                target_param.copy_(live_param)
+        self._target_sync_count += 1
+
+    @property
+    def target_shadow_parameter_count(self) -> int:
+        """Non-trainable frozen target snapshot parameter count (0 when disabled)."""
+        if self._target_network is None:
+            return 0
+        return sum(int(p.numel()) for p in self._target_network.parameters())
+
+    @property
+    def target_sync_count(self) -> int:
+        """Number of completed hard target network parameter copies."""
+        return self._target_sync_count
 
     @property
     def is_plastic(self) -> bool:
@@ -616,6 +671,9 @@ class SNNQLearner:
             "epsilon": self.epsilon,
             "trainable": self.trainable,
             "num_heads": self.num_heads,
+            "target_sync_steps": self.target_sync_steps,
+            "td_update_count": self._td_update_count,
+            "target_sync_count": self._target_sync_count,
             "snn_config": asdict(self.network.config),
             "plasticity_config": asdict(self.plasticity_config)
             if self.plasticity_config is not None
@@ -640,6 +698,9 @@ class SNNQLearner:
             if self.predictor is not None
             else None,
             "network_state_dict": self.network.state_dict(),
+            "target_network_state_dict": self._target_network.state_dict()
+            if self._target_network is not None
+            else None,
             "optimizer_state_dict": self._optimizer.state_dict()
             if self._optimizer is not None
             else None,
@@ -677,12 +738,26 @@ class SNNQLearner:
             epsilon=float(payload["epsilon"]),
             trainable=bool(payload["trainable"]),
             num_heads=int(payload.get("num_heads", 1)),
+            target_sync_steps=int(payload.get("target_sync_steps", 0)),
         )
         if payload.get("exploration_state") is not None:
             learner._exploration.load_state_dict(payload["exploration_state"])
         state_dict = payload["network_state_dict"]
         learner.network.lif.reset_state(batch_size=int(state_dict["lif.membrane_mv"].shape[0]))
         learner.network.load_state_dict(state_dict)
+        learner._td_update_count = int(payload.get("td_update_count", 0))
+        learner._target_sync_count = int(payload.get("target_sync_count", 0))
+        target_state = payload.get("target_network_state_dict")
+        if learner._target_network is not None:
+            if target_state is not None:
+                learner._target_network.lif.reset_state(
+                    batch_size=int(target_state["lif.membrane_mv"].shape[0])
+                )
+                learner._target_network.load_state_dict(target_state)
+            else:
+                learner._target_network.load_state_dict(state_dict)
+            for param in learner._target_network.parameters():
+                param.requires_grad_(False)
         if learner._in_plasticity is not None and payload.get("in_plasticity_state") is not None:
             learner._in_plasticity.load_state_dict(payload["in_plasticity_state"])
         if learner._out_plasticity is not None and payload.get("out_plasticity_state") is not None:

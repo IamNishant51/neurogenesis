@@ -331,6 +331,7 @@ class LearnerConfig:
     memory: MemoryConfig | None = None
     meta: MetaControllerConfig | None = None
     context: TaskContextConfig | None = None
+    target_sync_steps: int = 0
 
     def __post_init__(self) -> None:
         if self.kind not in (
@@ -349,6 +350,15 @@ class LearnerConfig:
             raise ValueError("discount must be in [0, 1].")
         if not (0.0 <= self.epsilon <= 1.0):
             raise ValueError("epsilon must be in [0, 1].")
+        if isinstance(self.target_sync_steps, bool) or not isinstance(self.target_sync_steps, int):
+            raise ValueError("target_sync_steps must be an integer >= 0.")
+        if self.target_sync_steps < 0:
+            raise ValueError("target_sync_steps must be >= 0.")
+        if self.target_sync_steps > 0 and self.kind not in ("linear_rate", "snn_surrogate"):
+            raise ValueError(
+                "target_sync_steps > 0 is only supported for TD learners "
+                "('linear_rate', 'snn_surrogate')."
+            )
         if (
             self.kind == "snn_fixed"
             and self.plasticity is not None
@@ -423,6 +433,8 @@ class ExperimentConfig:
             data["environment"]["distractor_cell"] = list(self.environment.distractor_cell)
         if self.learner.context is None or self.learner.context.mode == "none":
             data["learner"].pop("context", None)
+        if self.learner.target_sync_steps == 0:
+            data["learner"].pop("target_sync_steps", None)
         return data
 
     def config_hash(self) -> str:

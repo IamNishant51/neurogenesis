@@ -72,3 +72,13 @@ claims:
     status: OBSERVED
     sources: [pytorch-install]
     implementation_effect: Record H3c as rejected without post-hoc hyperparameter tuning; do not ship per_task_fifo as a default SNN replay mechanism while un-stabilized live TD targets and shared fc_in trunk drift remain unresolved.
+  - id: C-015
+    statement: In Task-IL sequential 5x5 GridWorld (EXP-0010, 5 seeds), adding delayed hard-synced non-trainable target Q weights (target_sync_steps=100 TD updates across online + replay steps, 0 extra trainable parameters) trimmed trunk-free linear_rate_task_head forgetting under per_task_fifo (0.4640 -> 0.2284, paired reduction +0.2356 +/- 0.3388) and reservoir (0.6284 -> 0.5392), but failed the preregistered <= 0.15 forgetting / >= 0.55 completion gate under both eviction policies (2/5 per_task_fifo seeds forgot 0.426-0.702), yielding Outcome C (target-sync alone falsified).
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Keep target_sync_steps=0 as default; do not attribute linear/SNN replay forgetting solely to moving TD(0) bootstrap targets under 1:1 replay at lr=0.1 without addressing replay step-size/ratio or off-policy state-action coverage.
+  - id: C-016
+    statement: Under EXP-0010 Task-IL 35-episode budgets, target_sync_steps=100 failed the snn_h3d_success_gate across all four target-stabilized snn_surrogate conditions (best task_head+per_task_fifo reached 0.573 completion, +0.0083 return, 0.3232 forgetting vs 0.3428 no_memory_live_td and 0.4664 reservoir_live_td; task_head+reservoir 0.480 / -0.1440 / 0.8268; onehot+reservoir 0.440 / -0.2872 / 0.6304; onehot+per_task_fifo 0.293 / -0.5288 / 0.8128), falsifying H3d.
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Record H3d as rejected without post-hoc hyperparameter tuning; require follow-up card design addressing both replay step/coverage stability and shared fc_in trunk drift before claiming SNN continual replay benefit.

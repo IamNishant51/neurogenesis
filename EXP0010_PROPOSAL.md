@@ -1,6 +1,6 @@
-# NeuroGenesis EXP-0010 Proposal (`PROPOSED — AWAITING OWNER APPROVAL`)
+# NeuroGenesis EXP-0010 Proposal (`APPROVED FOR EXP-0010 IMPLEMENTATION`)
 
-> **Status (`PROPOSED`):** **EXP-0009** is complete (`status: complete`) and merged into `main` (`4354fcb`). Per `AGENTS.md` and `experiments/EXPERIMENT_PROTOCOL.md`, **EXP-0010** implementation is gated on owner approval of [experiments/cards/EXP-0010-phase2-target-q-stabilization.yaml](experiments/cards/EXP-0010-phase2-target-q-stabilization.yaml) (`status: proposed`, `owner_approval: "pending"`). Does not touch M0–M7 scope or external Allen `VISp` data.
+> **Status (`APPROVED`):** **EXP-0009** is complete (`status: complete`) and merged into `main` (`4354fcb`). Owner approval (`IamNishant51`, `2026-12-02`) is granted for **EXP-0010** implementation (`P2-08`–`P2-10`) via [experiments/cards/EXP-0010-phase2-target-q-stabilization.yaml](experiments/cards/EXP-0010-phase2-target-q-stabilization.yaml) (`status: approved`). Does not touch M0–M7 scope or external Allen `VISp` data.
 
 ---
 

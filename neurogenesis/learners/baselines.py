@@ -174,19 +174,29 @@ class LinearRateLearner:
         discount: float = 0.95,
         epsilon: float = 0.1,
         num_heads: int = 1,
+        target_sync_steps: int = 0,
         seed: int = 0,
     ) -> None:
         if observation_dim < 1 or action_count < 1:
             raise ValueError("observation_dim and action_count must be >= 1.")
         if num_heads < 1:
             raise ValueError("num_heads must be >= 1.")
+        if (
+            isinstance(target_sync_steps, bool)
+            or not isinstance(target_sync_steps, int)
+            or target_sync_steps < 0
+        ):
+            raise ValueError("target_sync_steps must be an integer >= 0.")
         self.observation_dim = observation_dim
         self.action_count = action_count
         self.learning_rate = learning_rate
         self.discount = discount
         self.epsilon = epsilon
         self.num_heads = num_heads
+        self.target_sync_steps = target_sync_steps
         self._active_task_index = 0
+        self._td_update_count = 0
+        self._target_sync_count = 0
         self._rng = random.Random(seed)
         self._head_weights: list[list[list[float]]] = [
             [
@@ -195,6 +205,11 @@ class LinearRateLearner:
             ]
             for _ in range(num_heads)
         ]
+        self._target_head_weights: list[list[list[float]]] | None = (
+            [[list(row) for row in head] for head in self._head_weights]
+            if target_sync_steps > 0
+            else None
+        )
 
     @property
     def _weights(self) -> list[list[float]]:
@@ -209,17 +224,45 @@ class LinearRateLearner:
         """Total scalar weight entries across all allocated linear heads."""
         return sum(len(row) for head in self._head_weights for row in head)
 
+    @property
+    def target_shadow_parameter_count(self) -> int:
+        """Non-trainable frozen target snapshot weight count (0 when disabled)."""
+        if self._target_head_weights is None:
+            return 0
+        return sum(len(row) for head in self._target_head_weights for row in head)
+
+    @property
+    def target_sync_count(self) -> int:
+        """Number of completed hard target weight copies."""
+        return self._target_sync_count
+
+    def sync_target(self) -> None:
+        """Hard-copy live head weights into the frozen target snapshot."""
+        if self._target_head_weights is None:
+            return
+        for target_head, live_head in zip(
+            self._target_head_weights, self._head_weights, strict=True
+        ):
+            for target_row, live_row in zip(target_head, live_head, strict=True):
+                target_row[:] = live_row
+        self._target_sync_count += 1
+
     def set_task_context(self, task_index: int) -> None:
         """Select active task readout head by opaque integer index."""
         if not (0 <= task_index < self.num_heads):
             raise ValueError(f"task_index {task_index} is outside [0, {self.num_heads}).")
         self._active_task_index = task_index
 
-    def _head_for(self, task_index: int | None) -> list[list[float]]:
+    def _head_for(self, task_index: int | None, *, use_target: bool = False) -> list[list[float]]:
         idx = self._active_task_index if task_index is None else task_index
         if not (0 <= idx < self.num_heads):
             raise ValueError(f"task_index {idx} is outside [0, {self.num_heads}).")
-        return self._head_weights[idx]
+        heads = (
+            self._target_head_weights
+            if use_target and self._target_head_weights is not None
+            else self._head_weights
+        )
+        return heads[idx]
 
     def _features(self, observation: Observation) -> tuple[float, ...]:
         if len(observation) != self.observation_dim:
@@ -229,10 +272,14 @@ class LinearRateLearner:
         return (1.0, *observation)
 
     def _q_values(
-        self, features: tuple[float, ...], *, task_index: int | None = None
+        self,
+        features: tuple[float, ...],
+        *,
+        task_index: int | None = None,
+        use_target: bool = False,
     ) -> list[float]:
         values: list[float] = []
-        for w in self._head_for(task_index):
+        for w in self._head_for(task_index, use_target=use_target):
             dot = sum(wi * xi for wi, xi in zip(w, features, strict=True))
             values.append(math.tanh(dot))
         return values
@@ -261,7 +308,13 @@ class LinearRateLearner:
         next_max = (
             0.0
             if terminated
-            else max(self._q_values(self._features(next_observation), task_index=task_index))
+            else max(
+                self._q_values(
+                    self._features(next_observation),
+                    task_index=task_index,
+                    use_target=True,
+                )
+            )
         )
         target = reward + self.discount * next_max
         td_error = target - q_cur
@@ -270,6 +323,9 @@ class LinearRateLearner:
         w_a = self._head_for(task_index)[action]
         for idx, xi in enumerate(features):
             w_a[idx] = max(-10.0, min(10.0, w_a[idx] + step * xi))
+        self._td_update_count += 1
+        if self.target_sync_steps > 0 and self._td_update_count % self.target_sync_steps == 0:
+            self.sync_target()
         return abs(td_error)
 
 
@@ -304,6 +360,7 @@ def build_learner(
             discount=config.discount,
             epsilon=config.epsilon,
             num_heads=num_heads,
+            target_sync_steps=config.target_sync_steps,
             seed=seed,
         )
     if config.kind in ("snn_fixed", "snn_surrogate"):
@@ -319,6 +376,7 @@ def build_learner(
             epsilon=config.epsilon,
             trainable=(config.kind == "snn_surrogate"),
             num_heads=num_heads,
+            target_sync_steps=config.target_sync_steps if config.kind == "snn_surrogate" else 0,
             seed=seed,
         )
     if config.kind in ("snn_stdp", "snn_rstdp"):

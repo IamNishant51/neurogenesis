@@ -69,6 +69,8 @@ class ContinualRunSummary:
     meta_change_count: int = 0
     meta_change_log: tuple[dict[str, Any], ...] = ()
     parameter_count: int = 0
+    target_shadow_parameter_count: int = 0
+    target_sync_count: int = 0
 
 
 def _set_learner_task_context(
@@ -546,6 +548,8 @@ def run_continual_sequence(
         else {"enabled": False, "total_changes": 0, "rollbacks": 0, "change_log": []}
     )
     parameter_count = count_learner_parameters(learner)
+    target_shadow_parameter_count = int(getattr(learner, "target_shadow_parameter_count", 0))
+    target_sync_count = int(getattr(learner, "target_sync_count", 0))
     transition_digest = transition_hasher.hexdigest()
     metrics_payload: dict[str, Any] = {
         "experiment_id": experiment_id,
@@ -554,6 +558,8 @@ def run_continual_sequence(
         "learner": learner_config.kind,
         "context_mode": context_cfg.mode if context_cfg is not None else "none",
         "parameter_count": parameter_count,
+        "target_shadow_parameter_count": target_shadow_parameter_count,
+        "target_sync_count": target_sync_count,
         "episodes_per_phase": episodes_per_phase,
         "eval_episodes": eval_episodes,
         "tasks": [t.task_id for t in task_seq],
@@ -626,4 +632,6 @@ def run_continual_sequence(
         meta_change_count=int(meta_summary["total_changes"]),
         meta_change_log=tuple(meta_summary["change_log"]),
         parameter_count=parameter_count,
+        target_shadow_parameter_count=target_shadow_parameter_count,
+        target_sync_count=target_sync_count,
     )
