@@ -18,9 +18,9 @@ from neurogenesis.memory import (
 )
 
 
-def _make_record(step_index: int, *, split: str = "train") -> MemoryRecord:
+def _make_record(step_index: int, *, task_id: str = "task-a", split: str = "train") -> MemoryRecord:
     return MemoryRecord(
-        task_id="task-a",
+        task_id=task_id,
         env_version=SUPPORTED_ENV_VERSION,
         split=split,  # type: ignore[arg-type]
         seed=7,
@@ -156,3 +156,94 @@ def test_runner_and_yaml_report_bounded_memory_usage(tmp_path: Path) -> None:
     )
     assert no_mem_metrics["memory_stats"]["enabled"] is False
     assert no_mem_metrics["memory_stats"]["bytes_stored"] == 0
+
+
+def test_per_task_fifo_dynamic_quota_eviction_and_serialization() -> None:
+    mem_a = EpisodicMemory(MemoryConfig(capacity=12, eviction_policy="per_task_fifo"), seed=101)
+    mem_prefix_only = EpisodicMemory(
+        MemoryConfig(capacity=12, eviction_policy="per_task_fifo"), seed=101
+    )
+
+    # Phase 1: 1 seen task -> keeps newest 12 records for task-0 (steps 3..14)
+    for step in range(15):
+        rec = _make_record(step, task_id="task-0")
+        mem_a.append(rec)
+        mem_prefix_only.append(rec)
+        assert len(mem_a) <= 12
+
+    # Zero future-task leakage: identical Phase 1 trace before seeing later tasks
+    assert mem_a.to_dict() == mem_prefix_only.to_dict()
+    assert mem_a.stats()["per_task_counts"] == {"task-0": 12}
+    assert [r.step_index for r in mem_a.records] == list(range(3, 15))
+
+    # Phase 2: 2 seen tasks -> cap becomes 12 // 2 = 6 per task, oldest evicted first
+    for step in range(8):
+        mem_a.append(_make_record(100 + step, task_id="task-1"))
+        assert len(mem_a) <= 12
+    assert mem_a.stats()["per_task_counts"] == {"task-0": 6, "task-1": 6}
+    assert [r.step_index for r in mem_a.records if r.task_id == "task-0"] == list(range(9, 15))
+    assert [r.step_index for r in mem_a.records if r.task_id == "task-1"] == list(range(102, 108))
+
+    # Phase 3: 3 seen tasks -> cap becomes 12 // 3 = 4 per task
+    for step in range(6):
+        mem_a.append(_make_record(200 + step, task_id="task-2"))
+        assert len(mem_a) <= 12
+    stats = mem_a.stats()
+    assert stats["per_task_counts"] == {"task-0": 4, "task-1": 4, "task-2": 4}
+    assert stats["count"] + stats["evicted_count"] == stats["total_seen"] == 29
+    assert [r.step_index for r in mem_a.records if r.task_id == "task-0"] == [11, 12, 13, 14]
+    assert [r.step_index for r in mem_a.records if r.task_id == "task-1"] == [104, 105, 106, 107]
+    assert [r.step_index for r in mem_a.records if r.task_id == "task-2"] == [202, 203, 204, 205]
+
+    # Deterministic round-trip serialization + split isolation
+    payload = mem_a.to_dict()
+    assert payload["eviction_policy"] == "per_task_fifo"
+    restored = EpisodicMemory.from_dict(payload, seed=101)
+    assert restored.to_dict() == payload
+    assert restored.bytes_stored() == mem_a.bytes_stored()
+    assert restored.stats()["per_task_counts"] == stats["per_task_counts"]
+
+    bad_rec = _make_record(999, task_id="task-2", split="train")
+    object.__setattr__(bad_rec, "split", "test")
+    with pytest.raises(ValueError, match="split='train'"):
+        mem_a.append(bad_rec)
+
+
+def test_per_task_fifo_non_divisible_capacity_and_legacy_hash_stability() -> None:
+    mem = EpisodicMemory(MemoryConfig(capacity=7, eviction_policy="per_task_fifo"))
+    for step in range(5):
+        mem.append(_make_record(step, task_id="task-a"))
+    for step in range(5):
+        mem.append(_make_record(10 + step, task_id="task-b"))
+    for step in range(5):
+        mem.append(_make_record(20 + step, task_id="task-c"))
+    assert len(mem) == 7
+    assert sum(mem.stats()["per_task_counts"].values()) == 7
+    assert max(mem.stats()["per_task_counts"].values()) <= 7 // 3 + 1
+
+    # Unchanged config hash for fifo/reservoir when per_task_fifo is not selected
+    cfg_fifo = ExperimentConfig(
+        experiment_id="HASH-CHECK",
+        seed=42,
+        learner=LearnerConfig(
+            kind="tabular_q",
+            memory=MemoryConfig(
+                capacity=450, eviction_policy="fifo", replay_policy="task_balanced"
+            ),
+        ),
+    )
+    cfg_res = ExperimentConfig(
+        experiment_id="HASH-CHECK",
+        seed=42,
+        learner=LearnerConfig(
+            kind="tabular_q",
+            memory=MemoryConfig(
+                capacity=450, eviction_policy="reservoir", replay_policy="task_balanced"
+            ),
+        ),
+    )
+    assert cfg_fifo.config_hash() != cfg_res.config_hash()
+    assert (
+        cfg_fifo.config_hash() == "58eb1eebbf16fcf94a772f511523a2873ec06d18c4dd131dbf64356462b34a17"
+    )
+    assert MemoryConfig().eviction_policy == "fifo"

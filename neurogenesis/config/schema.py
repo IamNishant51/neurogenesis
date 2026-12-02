@@ -21,7 +21,7 @@ LearnerKind = Literal[
 PlasticityRule = Literal["fixed", "stdp", "rstdp"]
 ModulatorMode = Literal["rpe", "reward"]
 ExplorationKind = Literal["random", "reward_only", "prediction_error", "learning_progress"]
-EvictionPolicy = Literal["fifo", "reservoir"]
+EvictionPolicy = Literal["fifo", "reservoir", "per_task_fifo"]
 ReplayPolicy = Literal["uniform", "task_balanced"]
 TaskContextMode = Literal["none", "onehot_input", "task_head"]
 MetaParameterName = Literal["learning_rate", "eligibility_lr", "tau_e_ms", "replay_steps"]
@@ -132,7 +132,7 @@ class MemoryConfig:
     def __post_init__(self) -> None:
         if self.capacity < 1:
             raise ValueError("memory capacity must be >= 1.")
-        if self.eviction_policy not in ("fifo", "reservoir"):
+        if self.eviction_policy not in ("fifo", "reservoir", "per_task_fifo"):
             raise ValueError(f"Unsupported eviction_policy: {self.eviction_policy!r}")
         if self.replay_policy not in ("uniform", "task_balanced"):
             raise ValueError(f"Unsupported replay_policy: {self.replay_policy!r}")
