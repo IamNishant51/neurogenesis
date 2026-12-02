@@ -1,0 +1,175 @@
+id: EXP-0010
+status: proposed
+question: >
+  Under the EXP-0008/EXP-0009 Task-IL 3-task sequential 5x5 GridWorld protocol
+  (task_a_southeast -> task_b_northeast -> task_c_center_wall, 35 train episodes/phase,
+  memory capacity = 450, task_balanced replay_steps = 1, seeds 101..105), does
+  stabilizing semi-gradient TD(0) next-state bootstrap targets via a delayed
+  hard-synced target Q-network/weights (target_sync_steps = 100 TD updates) eliminate
+  replay-induced head forgetting on trunk-free linear_rate_task_head (0.6284 under
+  reservoir; 0.4640 under per_task_fifo in EXP-0009), and does it isolate whether
+  shared-trunk (fc_in) drift remains the limiting factor in snn_surrogate?
+hypothesis: >
+  1. Primary (Delayed Target Q Stabilization — H3d): Evaluating TD(0) bootstrap
+     targets max_a' Q_target(s', a') from periodic hard-synced target weights
+     (updated every target_sync_steps = 100 TD updates across online + replay steps)
+     removes moving-target bootstrapping feedback during off-policy Task-IL replay.
+     On trunk-free linear_rate_task_head (disjoint heads, 0 shared weights),
+     target_sync_steps = 100 reduces replay mean_forgetting to <= 0.15 while keeping
+     average_final_completion >= 0.55 under reservoir and/or per_task_fifo.
+  2. Diagnostic Separation vs Shared-Trunk Drift:
+     - Outcome B (Trunk-Drift Isolated): If linear_rate_task_head passes (forgetting
+       <= 0.15, completion >= 0.55) under target_sync_steps = 100 while
+       snn_surrogate_task_head still stays < 0.70 completion or >= 0.25 forgetting,
+       shared fc_in trunk drift is cleanly isolated without modifying LIF/STDP physics.
+     - Outcome C (Target-Sync Alone Falsified): If linear_rate_task_head still suffers
+       > 0.15 forgetting under target_sync_steps = 100 on both reservoir and
+       per_task_fifo, moving TD targets alone are falsified (implicating replay gradient
+       step ratio / lr=0.1 / narrow policy coverage).
+  3. Zero Trainable Parameter Advantage: target_sync_steps adds 0 trainable parameters
+     (frozen non-trainable shadow snapshot synced every 100 TD updates) and leaves
+     learning_rate, epsilon, discount, capacity=450, and replay_steps=1 unchanged.
+mechanism_under_test:
+  - LearnerConfig.target_sync_steps = 100 (hard copy of Q weights/network into non-trainable target snapshot every 100 TD updates; 0 = disabled legacy live-TD Q_live control)
+  - Tested on trunk-free linear_rate (task_head) first across no_memory, reservoir+task_balanced, and per_task_fifo+task_balanced controls, then secondarily on snn_surrogate (task_head and onehot_input)
+independent_variables:
+  - reference_and_parity:
+      - random_no_memory
+      - tabular_q_onehot_replay_reservoir_balanced
+  - linear_rate_task_head_primary_isolation:
+      - linear_rate_task_head_no_memory_live_td
+      - linear_rate_task_head_no_memory_target_sync
+      - linear_rate_task_head_replay_reservoir_live_td
+      - linear_rate_task_head_replay_reservoir_target_sync
+      - linear_rate_task_head_replay_per_task_fifo_live_td
+      - linear_rate_task_head_replay_per_task_fifo_target_sync
+  - snn_surrogate_task_head_secondary_ctrl:
+      - snn_surrogate_task_head_no_memory_live_td
+      - snn_surrogate_task_head_replay_reservoir_live_td
+  - snn_surrogate_task_head_secondary_target:
+      - snn_surrogate_task_head_replay_reservoir_target_sync
+      - snn_surrogate_task_head_replay_per_task_fifo_target_sync
+  - snn_surrogate_onehot_secondary_ablation:
+      - snn_surrogate_onehot_replay_reservoir_live_td
+      - snn_surrogate_onehot_replay_reservoir_target_sync
+      - snn_surrogate_onehot_replay_per_task_fifo_target_sync
+controlled_variables:
+  - task_sequence:
+      - task_a_southeast: start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]]
+      - task_b_northeast: start=[0,4], goal=[4,0], obstacles=[[1,3],[2,2],[3,3]]
+      - task_c_center_wall: start=[0,2], goal=[4,2], obstacles=[[2,0],[2,1],[2,2],[2,3]]
+  - episodes_per_phase: 35
+  - eval_episodes_per_task: 5
+  - discount: 0.95
+  - epsilon: 0.1
+  - learning_rates:
+      tabular_q: 0.25
+      linear_rate: 0.1
+      snn_surrogate: 0.01
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - memory_capacity: 450
+  - replay_policy: "task_balanced"
+  - replay_steps_when_enabled: 1
+  - target_sync_steps_when_enabled: 100
+  - target_sync_cadence_basis: "td_updates (online observe + replay updates)"
+  - seeds: [101, 102, 103, 104, 105]
+training_environment: "3-task sequential 5x5 GridWorld (split=train only in learners and EpisodicMemory)"
+validation_environment: "None (all base hyperparameters and target_sync_steps=100 locked pre-run to avoid post-hoc tuning)"
+test_environment: "Seed-isolated held-out 5x5 GridWorld probes per task after each phase (split=test) with updates/target sync/memory writes/RNG drift disabled + matched single-task from-scratch baselines + seed-101 repeatability check"
+baselines:
+  - random_no_memory
+  - tabular_q_onehot_replay_reservoir_balanced
+  - linear_rate_task_head_no_memory_live_td
+  - linear_rate_task_head_no_memory_target_sync
+  - linear_rate_task_head_replay_reservoir_live_td
+  - linear_rate_task_head_replay_per_task_fifo_live_td
+  - snn_surrogate_task_head_no_memory_live_td
+  - snn_surrogate_task_head_replay_reservoir_live_td
+  - snn_surrogate_onehot_replay_reservoir_live_td
+matched_budgets:
+  env_episodes_per_phase: 35
+  eval_episodes_per_task: 5
+  memory_capacity: 450
+  replay_steps_per_online_step: 1
+  target_sync_interval_updates: 100
+  parameter_count_disclosure: >
+    target_sync_steps adds zero trainable parameters and zero extra context bits.
+    Exact trainable vs non-trainable shadow parameter counts must be logged verbatim:
+    linear_rate_task_head=84 trainable (+84 non-trainable target shadow when enabled);
+    snn_surrogate_task_head=620 trainable (+620 non-trainable target shadow when enabled);
+    snn_surrogate_onehot=452 trainable (+452 non-trainable target shadow when enabled);
+    tabular_q_onehot logs active table entries; random=0.
+  compute_ceiling: >
+    CPU-only, torch.set_num_threads(1), max_total_batch_wall_clock_sec=1800 calibrated
+    from EXP-0009 (996.146s over 6 SNN conditions + 2 repeatability pairs). EXP-0010 runs
+    7 SNN conditions split via --group {fast, snn_task_head_ctrl, snn_task_head_target,
+    snn_onehot, repeatability, all} so each SNN group contains <= 3 conditions and
+    stays <= 600s wall-clock.
+primary_metrics:
+  - average_final_return
+  - average_final_completion
+  - mean_forgetting
+  - mean_transfer_vs_scratch
+secondary_metrics:
+  - per_task_final_return
+  - per_task_forgetting
+  - per_task_memory_counts
+  - target_sync_count
+  - parameter_count
+  - target_shadow_parameter_count
+  - replay_steps
+  - total_env_steps
+  - wall_clock_sec
+  - transition_digest
+leakage_controls:
+  - EpisodicMemory and ReplaySampler strictly enforce split == "train".
+  - Delayed target Q-snapshot copies strictly local online weights every target_sync_steps TD updates without phase/task future knowledge or held-out probes.
+  - Task-IL context exposes only opaque discrete task_id index (0, 1, 2) identically at train and test phase boundaries; never expose goal coordinates, obstacles, or test seeds.
+  - Task-IL results must be labeled explicitly as Task-IL and never claimed as un-cued Domain-IL or zero-shot unseen-task transfer.
+  - Held-out split="test" probes freeze live/target weights, skip target sync, and restore learner RNG state.
+  - Zero external Allen VISp data or summary statistics are loaded or touched.
+data_needs: "None. Purely synthetic deterministic 5x5 GridWorld environments; no external downloads or licensing actions."
+compute_budget: "CPU-only, 15 conditions x 5 seeds = 75 continual runs (+ matched from-scratch baselines + 2 seed-101 repeatability pairs), aggregate ceiling 1800s wall-clock with <= 600s per --group split."
+seeds: [101, 102, 103, 104, 105]
+run_count: 75
+exclusion_rules:
+  - Exclude zero runs silently. Exclude only runs that crash, leak split != "train" records, or produce NaN/Inf weights; record any excluded run verbatim and treat protocol/determinism failures as invalidating engineering defects.
+success_vs_failure_criteria:
+  trunk_free_target_sync_gate: >
+    At least one target-stabilized replay linear_rate_task_head condition
+    (replay_reservoir_target_sync or replay_per_task_fifo_target_sync) achieves
+    mean_forgetting <= 0.15 (vs 0.6284 / 0.4640 in EXP-0008/EXP-0009 live_td) and
+    average_final_completion >= 0.55, while linear_rate_task_head_no_memory_live_td
+    retains 0.0000 forgetting and tabular_q_onehot parity remains >= 0.75 completion.
+  snn_h3d_success_gate: >
+    H3d is supported for SNN continual replay only if all hold across seeds [101..105]:
+    (1) trunk_free_target_sync_gate passes;
+    (2) best target-stabilized snn_surrogate (task_head or onehot_input) achieves
+        average_final_completion >= 0.70, average_final_return > 0.0, and lowers
+        mean_forgetting by >= 0.25 relative to both its live_td replay control and
+        snn_surrogate_task_head_no_memory_live_td;
+    (3) seed-101 repeatability yields bitwise identical metrics and transition_digest.
+  diagnostic_failure_rules: >
+    - Outcome B (Trunk-Drift Isolated): trunk_free_target_sync_gate PASSES on
+      linear_rate_task_head, while snn_surrogate_task_head + target_sync_steps=100
+      remains < 0.70 completion or retains mean_forgetting >= 0.25 -> isolates shared
+      fc_in trunk drift as the primary remaining SNN bottleneck.
+    - Outcome C (Target-Sync Falsified): linear_rate_task_head with
+      target_sync_steps=100 retains mean_forgetting > 0.15 under both reservoir and
+      per_task_fifo -> falsifies moving TD targets alone as sufficient rescue.
+    - Any NaN/Inf, repeatability mismatch, split leakage, or target_sync_steps=0
+      regression on EXP-0001..EXP-0009 invalidates completion.
+analysis_plan: >
+  Report per-condition mean, std, min, and max across seeds [101..105]; compute paired
+  within-seed deltas between target_sync_steps=100 and matched target_sync_steps=0
+  live_td controls across linear_rate_task_head and snn_surrogate; log exact
+  target_sync_count, trainable parameter_count, and shadow parameter count; verify
+  bitwise seed-101 repeatability on snn_surrogate_task_head_replay_reservoir_target_sync
+  and snn_surrogate_onehot_replay_reservoir_target_sync.
+expected_failure_modes:
+  - Delayed target sync may reduce 35-episode single-phase learning speed slightly (tracked by linear_rate_task_head_no_memory_target_sync vs live_td).
+  - Target sync may stabilize disjoint linear_rate_task_head cleanly while leaving shared fc_in drift unresolved in snn_surrogate_task_head (Outcome B).
+  - Off-policy 1:1 replay at lr=0.1 on bounded 7D tanh units may still overshoot even with frozen targets (Outcome C).
+source_ids:
+  - pytorch-install
+owner_approval: "pending"
