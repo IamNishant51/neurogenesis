@@ -46,7 +46,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 - [x] T050 Implement bounded meta-parameter controller with frozen incumbent. (`neurogenesis/meta.py`, `neurogenesis/config/schema.py`, `neurogenesis/config/load.py`, `neurogenesis/experiments/runner.py`, `neurogenesis/experiments/continual.py`, `tests/unit/test_meta_controller.py`)
 - [x] T051 Implement procedural task generator with training-only seeds. (`neurogenesis/curriculum.py`, `tests/unit/test_task_generator.py`)
-- [ ] T052 Validate task diversity/difficulty and prevent test leakage.
+- [x] T052 Validate task diversity/difficulty and prevent test leakage. (`experiments/METRICS.md`, `neurogenesis/curriculum.py`, `tests/unit/test_curriculum_diversity_and_leakage.py`)
 - [ ] T053 Evaluate cross-task and cross-environment transfer.
 
 ## M6 — Neuroscience data pilot

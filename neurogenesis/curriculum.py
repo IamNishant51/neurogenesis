@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import random
+import statistics
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from neurogenesis.config.schema import EnvironmentConfig, SplitName
 from neurogenesis.environments.gridworld import ACTION_DELTAS
@@ -218,3 +221,106 @@ def generate_heldout_eval_tasks(
         )
         for idx in range(count)
     )
+
+
+TaskLayoutSignature = tuple[int, int, tuple[int, int], tuple[int, int], tuple[tuple[int, int], ...]]
+
+
+def task_signature(env: EnvironmentConfig) -> TaskLayoutSignature:
+    """Return canonical structural signature `(width, height, start, goal, sorted_obstacles)`."""
+    return (
+        env.width,
+        env.height,
+        env.start,
+        env.goal,
+        tuple(sorted(env.obstacles)),
+    )
+
+
+def task_difficulty(env: EnvironmentConfig) -> float:
+    """Compute bounded task difficulty in [0, 1] per `experiments/METRICS.md`."""
+    d_star = shortest_path_length(env.width, env.height, env.start, env.goal, env.obstacles)
+    if d_star is None:
+        raise ValueError(f"Task {env.start} -> {env.goal} is unsolvable.")
+    d_man = max(1, abs(env.start[0] - env.goal[0]) + abs(env.start[1] - env.goal[1]))
+    max_span = max(1, (env.width - 1) + (env.height - 1))
+    l_hat = min(1.0, d_star / max_span)
+    delta_hat = min(1.0, max(0, d_star - d_man) / d_man)
+    rho_hat = min(1.0, len(env.obstacles) / (0.5 * max(1, env.width * env.height - 2)))
+    return round(0.5 * l_hat + 0.3 * delta_hat + 0.2 * rho_hat, 6)
+
+
+def _summary_stats(values: list[float]) -> dict[str, float]:
+    return {
+        "mean": round(statistics.mean(values), 6),
+        "std": round(statistics.stdev(values), 6) if len(values) > 1 else 0.0,
+        "min": round(min(values), 6),
+        "max": round(max(values), 6),
+    }
+
+
+def compute_task_diversity(
+    tasks: Sequence[GeneratedTask | TaskSpec | EnvironmentConfig],
+) -> dict[str, Any]:
+    """Compute diversity and difficulty summary statistics for a collection of tasks."""
+    if not tasks:
+        raise ValueError("tasks must be non-empty.")
+    envs: list[EnvironmentConfig] = []
+    for item in tasks:
+        if isinstance(item, GeneratedTask):
+            envs.append(item.task_spec.environment)
+        elif isinstance(item, TaskSpec):
+            envs.append(item.environment)
+        else:
+            envs.append(item)
+
+    signatures = [task_signature(e) for e in envs]
+    difficulties = [task_difficulty(e) for e in envs]
+    path_lengths = [
+        float(shortest_path_length(e.width, e.height, e.start, e.goal, e.obstacles) or 0)
+        for e in envs
+    ]
+    obstacle_counts = [float(len(e.obstacles)) for e in envs]
+    return {
+        "count": len(envs),
+        "unique_layouts": len(set(signatures)),
+        "unique_layout_ratio": round(len(set(signatures)) / len(envs), 6),
+        "unique_starts": len({e.start for e in envs}),
+        "unique_goals": len({e.goal for e in envs}),
+        "unique_obstacle_sets": len({tuple(sorted(e.obstacles)) for e in envs}),
+        "difficulty": _summary_stats(difficulties),
+        "shortest_path_length": _summary_stats(path_lengths),
+        "obstacle_count": _summary_stats(obstacle_counts),
+    }
+
+
+def verify_no_task_leakage(
+    train_tasks: Sequence[GeneratedTask],
+    heldout_tasks: Sequence[GeneratedTask | TaskSpec],
+) -> None:
+    """Assert generated training tasks neither equal nor derive from held-out tasks."""
+    train_seeds: set[int] = set()
+    train_ids: set[str] = set()
+    train_sigs: set[TaskLayoutSignature] = set()
+    for t in train_tasks:
+        if t.split != "train":
+            raise ValueError(f"Expected training task split='train', got {t.split!r}.")
+        train_seeds.add(t.task_seed)
+        train_ids.add(t.task_spec.task_id)
+        train_sigs.add(task_signature(t.task_spec.environment))
+
+    for h in heldout_tasks:
+        if isinstance(h, GeneratedTask):
+            if h.split not in ("val", "test"):
+                raise ValueError(f"Held-out task must use split 'val' or 'test', got {h.split!r}.")
+            if h.task_seed in train_seeds:
+                raise ValueError(f"Seed leakage detected: shared task_seed={h.task_seed}.")
+            if h.task_spec.task_id in train_ids:
+                raise ValueError(f"Task ID leakage detected: {h.task_spec.task_id!r}.")
+            sig = task_signature(h.task_spec.environment)
+        else:
+            if h.task_id in train_ids:
+                raise ValueError(f"Task ID leakage detected: {h.task_id!r}.")
+            sig = task_signature(h.environment)
+        if sig in train_sigs:
+            raise ValueError(f"Layout leakage detected: generated train task matches {sig}.")

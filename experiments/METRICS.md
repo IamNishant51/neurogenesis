@@ -76,6 +76,18 @@ with units of MSE reduction ($\Delta[\text{obs}^2]$ across $W$ steps). The corre
 - zero-shot vs few-shot adaptation curves;
 - skill reuse ablation.
 
+### Procedural task difficulty and diversity specification (`T052`)
+
+For a solvable procedural GridWorld task $\mathcal{T} = (W, H, s, g, \mathcal{O})$ with BFS shortest-path length $d^*(s, g) \ge 1$, Manhattan distance $d_{\text{Man}}(s, g) = |s_x - g_x| + |s_y - g_y| \ge 1$, and obstacle set $\mathcal{O}$, define three normalized structural components:
+
+$$\hat{L}(\mathcal{T}) = \min\!\left(1.0,\; \frac{d^*(s, g)}{\max(1,\; (W - 1) + (H - 1))}\right), \qquad \delta(\mathcal{T}) = \min\!\left(1.0,\; \frac{\max(0,\; d^*(s, g) - d_{\text{Man}}(s, g))}{\max(1,\; d_{\text{Man}}(s, g))}\right), \qquad \hat{\rho}(\mathcal{T}) = \min\!\left(1.0,\; \frac{|\mathcal{O}|}{0.5 \cdot \max(1,\; W \cdot H - 2)}\right).$$
+
+The bounded dimensionless task difficulty score $\mathrm{Difficulty}(\mathcal{T}) \in [0, 1]$ is:
+
+$$\mathrm{Difficulty}(\mathcal{T}) = 0.5\,\hat{L}(\mathcal{T}) + 0.3\,\delta(\mathcal{T}) + 0.2\,\hat{\rho}(\mathcal{T}).$$
+
+Task-set diversity is measured over canonical layout signatures `(width, height, start, goal, sorted_obstacles)` via `unique_layout_ratio` (unique signatures / total tasks), unique start/goal/obstacle-set counts, and summary statistics (`mean`, `std`, `min`, `max`) of difficulty, shortest-path length, and obstacle count.
+
 ## Resource metrics
 
 - wall-clock time;
