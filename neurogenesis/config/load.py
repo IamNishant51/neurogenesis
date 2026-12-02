@@ -13,6 +13,8 @@ from neurogenesis.config.schema import (
     ExplorationConfig,
     LearnerConfig,
     MemoryConfig,
+    MetaBound,
+    MetaControllerConfig,
     PlasticityConfig,
     PredictionConfig,
     SNNConfig,
@@ -74,6 +76,17 @@ def load_config(path: str | Path) -> ExperimentConfig:
         if not isinstance(learner_kwargs["memory"], dict):
             raise ValueError("learner.memory section must be a mapping.")
         learner_kwargs["memory"] = MemoryConfig(**learner_kwargs["memory"])
+    if "meta" in learner_kwargs and learner_kwargs["meta"] is not None:
+        meta_raw = learner_kwargs["meta"]
+        if not isinstance(meta_raw, dict):
+            raise ValueError("learner.meta section must be a mapping.")
+        meta_kwargs = dict(meta_raw)
+        if "bounds" in meta_kwargs and meta_kwargs["bounds"] is not None:
+            raw_bounds = meta_kwargs["bounds"]
+            if not isinstance(raw_bounds, list):
+                raise ValueError("learner.meta.bounds must be a list of mappings.")
+            meta_kwargs["bounds"] = tuple(MetaBound(**b) for b in raw_bounds)
+        learner_kwargs["meta"] = MetaControllerConfig(**meta_kwargs)
 
     return ExperimentConfig(
         schema_version=int(raw.get("schema_version", 1)),

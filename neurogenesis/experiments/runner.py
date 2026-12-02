@@ -32,6 +32,7 @@ from neurogenesis.memory import (
     ReplaySampler,
     disabled_memory_stats,
 )
+from neurogenesis.meta import MetaController
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class RunSummary:
     memory_count: int = 0
     memory_bytes_stored: int = 0
     replay_steps: int = 0
+    meta_change_count: int = 0
 
 
 def _apply_replay_transition(learner: Policy, record: MemoryRecord) -> float:
@@ -188,6 +190,11 @@ def run_experiment(
     )
     diag_recorder = SNNDiagnosticsRecorder(learner) if isinstance(learner, SNNQLearner) else None
     allow_learning = config.split == "train"
+    meta_controller = (
+        MetaController(config.learner, split=config.split)
+        if allow_learning and config.learner.meta is not None and config.learner.meta.enabled
+        else None
+    )
     memory = (
         EpisodicMemory(
             config.learner.memory,
@@ -201,9 +208,7 @@ def run_experiment(
             config.learner.memory.replay_policy,
             seed=derive_seed(config.seed, config.split, "replay"),
         )
-        if allow_learning
-        and config.learner.memory is not None
-        and config.learner.memory.replay_steps > 0
+        if allow_learning and config.learner.memory is not None
         else None
     )
     global_step = 0
@@ -278,11 +283,17 @@ def run_experiment(
                                 )
                             )
                             if replay_sampler is not None and config.learner.memory is not None:
-                                for replay_rec in replay_sampler.sample(
-                                    memory, config.learner.memory.replay_steps
-                                ):
-                                    _apply_replay_transition(learner, replay_rec)
-                                    total_replay_steps += 1
+                                active_replay_steps = (
+                                    meta_controller.replay_steps
+                                    if meta_controller is not None
+                                    else config.learner.memory.replay_steps
+                                )
+                                if active_replay_steps > 0:
+                                    for replay_rec in replay_sampler.sample(
+                                        memory, active_replay_steps
+                                    ):
+                                        _apply_replay_transition(learner, replay_rec)
+                                        total_replay_steps += 1
                     global_step += 1
                     if diag_recorder is not None:
                         diag_recorder.record_step()
@@ -322,6 +333,16 @@ def run_experiment(
                 }
                 episode_rows.append(row)
                 logger.log("episode_finished", **row)
+                if allow_learning and meta_controller is not None:
+                    meta_change = meta_controller.record_episode(
+                        episode=ep,
+                        step_index=global_step,
+                        score=ep_return,
+                        eval_split=config.split,
+                        learner=learner,
+                    )
+                    if meta_change is not None:
+                        logger.log("meta_parameter_updated", **meta_change.to_dict())
                 if diag_recorder is not None:
                     diag_recorder.finish_episode(ep)
 
@@ -381,6 +402,12 @@ def run_experiment(
                     round(total_replay_steps / total_steps, 6) if total_steps > 0 else 0.0
                 )
 
+            meta_summary: dict[str, Any] = (
+                meta_controller.summary()
+                if meta_controller is not None
+                else {"enabled": False, "total_changes": 0, "rollbacks": 0, "change_log": []}
+            )
+
             metrics: dict[str, Any] = {
                 "experiment_id": config.experiment_id,
                 "run_id": resolved_run_id,
@@ -400,6 +427,7 @@ def run_experiment(
                 "distractor_visit_rate": round(distractor_visit_rate, 6),
                 "noise_seeking_diagnostics": noise_seeking_diagnostics,
                 "memory_stats": memory_stats,
+                "meta_summary": meta_summary,
                 "transition_digest": transition_digest,
                 **heldout_metrics,
             }
@@ -459,4 +487,5 @@ def run_experiment(
         memory_count=int(memory_stats["count"]),
         memory_bytes_stored=int(memory_stats["bytes_stored"]),
         replay_steps=total_replay_steps,
+        meta_change_count=int(meta_summary["total_changes"]),
     )

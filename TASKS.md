@@ -44,7 +44,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 ## M5 — Meta-plasticity and curriculum
 
-- [ ] T050 Implement bounded meta-parameter controller with frozen incumbent.
+- [x] T050 Implement bounded meta-parameter controller with frozen incumbent. (`neurogenesis/meta.py`, `neurogenesis/config/schema.py`, `neurogenesis/config/load.py`, `neurogenesis/experiments/runner.py`, `neurogenesis/experiments/continual.py`, `tests/unit/test_meta_controller.py`)
 - [ ] T051 Implement procedural task generator with training-only seeds.
 - [ ] T052 Validate task diversity/difficulty and prevent test leakage.
 - [ ] T053 Evaluate cross-task and cross-environment transfer.

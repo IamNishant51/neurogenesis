@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
@@ -22,6 +23,82 @@ ModulatorMode = Literal["rpe", "reward"]
 ExplorationKind = Literal["random", "reward_only", "prediction_error", "learning_progress"]
 EvictionPolicy = Literal["fifo", "reservoir"]
 ReplayPolicy = Literal["uniform", "task_balanced"]
+MetaParameterName = Literal["learning_rate", "eligibility_lr", "tau_e_ms", "replay_steps"]
+
+META_PARAMETER_WHITELIST: frozenset[str] = frozenset(
+    {"learning_rate", "eligibility_lr", "tau_e_ms", "replay_steps"}
+)
+META_PARAMETER_HARD_LIMITS: dict[str, tuple[float, float]] = {
+    "learning_rate": (1e-5, 1.0),
+    "eligibility_lr": (1e-5, 1.0),
+    "tau_e_ms": (1.0, 5000.0),
+    "replay_steps": (0.0, 10.0),
+}
+
+
+@dataclass(frozen=True)
+class MetaBound:
+    """Hard bounds and step size for one whitelisted meta-plasticity parameter."""
+
+    parameter: MetaParameterName
+    min_value: float
+    max_value: float
+    step_size: float
+
+    def __post_init__(self) -> None:
+        if self.parameter not in META_PARAMETER_WHITELIST:
+            raise ValueError(
+                f"Parameter {self.parameter!r} is not in META_PARAMETER_WHITELIST: "
+                f"{sorted(META_PARAMETER_WHITELIST)}"
+            )
+        for label, val in (
+            ("min_value", self.min_value),
+            ("max_value", self.max_value),
+            ("step_size", self.step_size),
+        ):
+            if not math.isfinite(float(val)):
+                raise ValueError(f"{label} for {self.parameter!r} must be finite, got {val!r}.")
+        if self.step_size <= 0.0:
+            raise ValueError(f"step_size for {self.parameter!r} must be > 0.")
+        if self.min_value > self.max_value:
+            raise ValueError(
+                f"min_value ({self.min_value}) must be <= max_value ({self.max_value})."
+            )
+        hard_min, hard_max = META_PARAMETER_HARD_LIMITS[self.parameter]
+        if self.min_value < hard_min or self.max_value > hard_max:
+            raise ValueError(
+                f"Bounds [{self.min_value}, {self.max_value}] for {self.parameter!r} "
+                f"exceed hard limits [{hard_min}, {hard_max}]."
+            )
+        if self.parameter == "replay_steps" and not (
+            float(self.min_value).is_integer()
+            and float(self.max_value).is_integer()
+            and float(self.step_size).is_integer()
+        ):
+            raise ValueError("replay_steps bounds and step_size must be integer-valued.")
+
+
+@dataclass(frozen=True)
+class MetaControllerConfig:
+    """Typed configuration for slower-timescale bounded meta-plasticity controller."""
+
+    enabled: bool = False
+    update_interval_episodes: int = 5
+    regression_tolerance: float = 0.02
+    bounds: tuple[MetaBound, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.update_interval_episodes < 2:
+            raise ValueError("update_interval_episodes must be >= 2 (slower than learner steps).")
+        if not math.isfinite(float(self.regression_tolerance)) or self.regression_tolerance < 0.0:
+            raise ValueError("regression_tolerance must be finite and >= 0.")
+        seen: set[str] = set()
+        for bound in self.bounds:
+            if bound.parameter in seen:
+                raise ValueError(f"Duplicate meta bound for parameter {bound.parameter!r}.")
+            seen.add(bound.parameter)
+        if self.enabled and not self.bounds:
+            raise ValueError("Enabled MetaControllerConfig requires at least one MetaBound.")
 
 
 @dataclass(frozen=True)
@@ -233,6 +310,7 @@ class LearnerConfig:
     prediction: PredictionConfig | None = None
     exploration: ExplorationConfig | None = None
     memory: MemoryConfig | None = None
+    meta: MetaControllerConfig | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in (
