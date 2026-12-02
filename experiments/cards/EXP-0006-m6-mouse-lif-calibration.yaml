@@ -1,0 +1,65 @@
+id: EXP-0006
+status: complete
+question: >-
+  How closely does NeuroGenesis's single-compartment current-based LIFCell calibrated from
+  subthreshold and threshold properties (vrest, ri, tau, threshold_v_long_square,
+  fast_trough_v_long_square) match observed firing-rate responses (rheobase, f-I slope,
+  per-sweep firing rate, first-spike latency, and ISI adaptation index) of Mus musculus VISp
+  neurons under 1.0 s Long Square step current injections, and where does a non-adapting LIF
+  systematically diverge from biological recordings?
+hypothesis: >-
+  Per-cell physical parameterization of LIFConfig will substantially reduce rheobase and f-I
+  firing-rate prediction errors relative to the uncalibrated default LIFConfig() (r_m_mohm=10.0),
+  but a memoryless non-adapting LIF model will systematically fail to reproduce positive spike-frequency
+  adaptation (adaptation > 0 in spiny neurons), nonlinear high-current rate saturation, and
+  delayed first-spike onset latencies.
+mechanism_under_test:
+  - neurogenesis.learners.lif.LIFCell calibration against single-neuron current-clamp observables
+  - neurogenesis.data validated Allen Cell Types Mus musculus VISp adapter
+independent_variables:
+  - condition: [lif_default_uncalibrated, lif_cell_calibrated, lif_cell_noisy_deterministic]
+  - dendrite_type: [spiny, aspiny]
+controlled_variables:
+  - dt_ms: 1.0
+  - refractory_ms: 2.0
+  - stimulus_protocol: Long Square (~1.0 s constant step, I_nA = stimulus_amplitude_pa / 1000.0)
+  - subset_rule: first 6 spiny and first 6 aspiny Mus musculus VISp cells ascending by specimen__id
+training_environment: N/A (open-loop single-neuron current-clamp stimulus-response calibration; no RL training)
+validation_environment: Allen Cell Types Database Mus musculus VISp Long Square subset (manifest-verified, external to Git)
+test_environment: Offline synthetic fixture verification (tests/fixtures/allen_visp_synthetic_bundle.json); zero tuning on GridWorld or continual-learning held-out test sets
+baselines:
+  - lif_default_uncalibrated (default LIFConfig: tau_m=20 ms, v_rest=-70 mV, v_th=-55 mV, v_reset=-75 mV, r_m=10 MOhm)
+primary_metrics:
+  - rheobase_mae_pa
+  - sweep_firing_rate_mae_hz
+  - fi_slope_mae_hz_per_pa
+  - adaptation_index_mae
+  - hero_latency_mae_ms
+secondary_metrics:
+  - rheobase_rmse_pa
+  - by_dendrite_type_breakdown (spiny vs aspiny)
+  - zero_current_jitter_repeatability (bitwise equality across identical seeds)
+compute_budget: Single-cell 1000-step LIF forward rollouts across 12 cells x recorded Long Square sweeps + 5 seeded noise replicates on CPU (~seconds)
+seeds: [101, 102, 103, 104, 105]
+run_count: 1
+exclusion_rules:
+  - Exclude any specimen missing finite required calibration features (vrest, ri, tau, threshold_i_long_square, threshold_v_long_square, fast_trough_v_long_square, f_i_curve_slope, adaptation, latency)
+  - Exclude any specimen with non-physiological feature sign (threshold_v <= vrest or fast_trough_v >= threshold_v or num spiking sweeps < 2)
+  - Exclude all Homo sapiens specimens
+analysis_plan: >-
+  1. Acquire deterministic 12-cell Mus musculus VISp subset to external path data/raw/, update manifest checksums,
+     and validate with load_validated_allen_bundle(..., verify_checksums=True).
+  2. Simulate matched Long Square current steps in LIFCell under uncalibrated default LIFConfig, per-cell
+     calibrated LIFConfig, and 5-seed Gaussian current jitter (sigma=10 pA = 0.01 nA).
+  3. Compute per-cell and spiny/aspiny aggregate errors against observed Allen EphysFeature and EphysSweep metrics.
+  4. Verify same-seed repeatability (seed 101) across two consecutive runs and write structured JSON/CSV/Markdown report.
+expected_failure_modes:
+  - Default LIFConfig (r_m_mohm=10 MOhm) predicts ~1500 pA rheobase and 0 Hz firing on virtually all biological step currents
+  - Calibrated non-adapting LIF systematically outputs adaptation=0.0 whereas biological spiny cells exhibit positive adaptation and rate saturation
+  - Pure LIF predicts faster/shorter first-spike latency when cells exhibit subthreshold A-type/sag dynamics or ramp-like onset
+source_ids:
+  - allen-cell-types-api
+  - allen-terms-of-use
+  - allen-citation-policy
+  - gouwens-2019-mouse-visual
+owner_approval: "approved-for-m6-pilot"

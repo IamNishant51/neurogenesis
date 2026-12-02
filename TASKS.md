@@ -54,7 +54,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 - [x] T060 Select one exact dataset after question-first review. (`data/DATASET_SELECTION_M6.md`)
 - [x] T061 Create complete dataset manifest and terms review. (`data/manifests/allen-cell-types-mouse-visp.yaml`, `data/manifests/allen-cell-types-mouse-visp-terms-review.md`, `research/SOURCES.yaml`)
 - [x] T062 Implement data adapter and format validation. (`neurogenesis/data.py`, `tests/fixtures/allen_visp_synthetic_bundle.json`, `tests/unit/test_allen_data_adapter.py`)
-- [ ] T063 Run small reproducible analysis with modality-appropriate claims.
+- [x] T063 Run small reproducible analysis with modality-appropriate claims. (`experiments/cards/EXP-0006-m6-mouse-lif-calibration.yaml`, `experiments/run_exp0006.py`, `experiments/reports/EXP-0006-m6-mouse-lif-calibration.md`, `tests/smoke/test_exp0006_card_and_repeatability.py`)
 
 ## M7 — Controlled architecture evolution (optional)
 
