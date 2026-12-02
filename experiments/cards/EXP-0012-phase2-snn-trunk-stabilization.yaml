@@ -1,0 +1,205 @@
+id: EXP-0012
+status: proposed
+question: >
+  Under the EXP-0011 Task-IL 3-task sequential 5x5 GridWorld protocol
+  (task_a_southeast -> task_b_northeast -> task_c_center_wall, 35 train
+  episodes/phase, memory capacity = 450, task_balanced replay_steps = 1,
+  live_td target_sync_steps = 0, seeds 101..105), where replay_interval = 10
+  eliminated trunk-free linear_rate_task_head forgetting (per_task_fifo 0.4640
+  -> 0.0044, completion 0.600) while snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10
+  reached -0.0356 forgetting and +0.0251 return but only 0.587 completion
+  (< 0.70, EXP-0011 Outcome B), does stabilizing the shared SNN input trunk
+  via a slow-trunk Adam learning-rate multiplier (LearnerConfig.trunk_lr_scale = 0.1
+  on SpikingPolicyNetwork.fc_in, lr_fc_in = 0.001 vs lr_heads = 0.01) raise
+  snn_surrogate_task_head completion to >= 0.70 while holding mean_forgetting
+  <= 0.15?
+hypothesis: >
+  1. Primary (Slow-Trunk Plasticity + 1:10 Cadence — H3f): In EXP-0011,
+     replay_interval = 10 updates shared fc_in (224 params in task_head mode)
+     10x more often on online active-task steps than on replayed prior-task
+     transitions while SNNQLearner applies a single global Adam lr = 0.01 across
+     both fc_in and disjoint task_heads. Scaling fc_in Adam lr by
+     trunk_lr_scale = 0.1 (lr_fc_in = 0.001, keeping fc_out and extra_heads at
+     lr = 0.01, replay_interval = 10, per_task_fifo, and live_td fixed) reduces
+     shared-trunk representation drift during Phases 2-3 without locking out
+     Task B/C feature adaptation, enabling snn_surrogate_task_head to achieve
+     average_final_completion >= 0.70 and mean_forgetting <= 0.15 (with
+     average_final_return > 0.0) across seeds [101..105].
+  2. Falsification / Diagnostic Outcomes:
+     - Outcome B (Unanchored Trunk Drift Persists): Linear trunk-free control
+       passes and Phase-1/from-scratch Task A SNN acquisition does not collapse,
+       yet snn_surrogate_task_head + interval10 + trunk_lr_scale = 0.1 stays
+       < 0.70 completion or > 0.15 forgetting -> uniform unanchored slow LR under
+       Adam still drifts without Fisher/EWC parameter-importance anchoring or
+       added representation capacity.
+     - Outcome C (Trunk Under-Plasticity): Uniform trunk_lr_scale = 0.1 from
+       step 0 degrades Phase-1 Task A or single-task from-scratch acquisition
+       materially (> 0.25 return drop vs trunk_lr_scale = 1.0) -> falsifies
+       step-0 slow trunk LR and points to phase-0-trained consolidation
+       (post-Task-A freezing or EWC).
+  3. Zero Parameter & Minimal Surface Advantage: trunk_lr_scale adds 0 trainable
+     parameters, 0 shadow/Fisher parameters, and 0 phase-boundary callbacks.
+mechanism_under_test:
+  - LearnerConfig.trunk_lr_scale = 0.1 (applies lr = learning_rate * trunk_lr_scale to SpikingPolicyNetwork.fc_in parameters via Adam param_groups while keeping readout heads at learning_rate; 1.0 = legacy single-group Adam default)
+  - Primary comparison holds replay_interval = 10, eviction_policy = "per_task_fifo", replay_policy = "task_balanced", replay_steps = 1, and live_td (target_sync_steps = 0) fixed vs EXP-0011 best SNN arm (trunk_lr_scale = 1.0)
+independent_variables:
+  - fast:
+      - random_no_memory
+      - tabular_q_onehot_replay_reservoir_balanced
+      - linear_rate_task_head_no_memory_live_td
+      - linear_rate_task_head_replay_per_task_fifo_live_td_interval1
+      - linear_rate_task_head_replay_per_task_fifo_live_td_interval10
+  - snn_task_head_ctrl:
+      - snn_surrogate_task_head_no_memory_live_td_trunk1_0
+      - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval1_trunk1_0
+      - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_trunk1_0
+  - snn_task_head_trunk_slow:
+      - snn_surrogate_task_head_no_memory_live_td_trunk0_1
+      - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval1_trunk0_1
+      - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_trunk0_1
+  - snn_auxiliary_ablation:
+      - snn_surrogate_task_head_replay_reservoir_live_td_interval10_trunk0_1
+      - snn_surrogate_onehot_replay_per_task_fifo_live_td_interval10_trunk0_1
+controlled_variables:
+  - task_sequence:
+      - task_a_southeast: start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]]
+      - task_b_northeast: start=[0,4], goal=[4,0], obstacles=[[1,3],[2,2],[3,3]]
+      - task_c_center_wall: start=[0,2], goal=[4,2], obstacles=[[2,0],[2,1],[2,2],[2,3]]
+  - episodes_per_phase: 35
+  - eval_episodes_per_task: 5
+  - discount: 0.95
+  - epsilon: 0.1
+  - learning_rates:
+      tabular_q: 0.25
+      linear_rate: 0.1
+      snn_surrogate: 0.01
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - memory_capacity: 450
+  - replay_policy: "task_balanced"
+  - replay_steps_when_enabled: 1
+  - replay_interval_values: [1, 10]
+  - target_sync_steps: 0
+  - trunk_lr_scale_values: [1.0, 0.1]
+  - seeds: [101, 102, 103, 104, 105]
+training_environment: "3-task sequential 5x5 GridWorld (split=train only in learners and EpisodicMemory)"
+validation_environment: "None (all hyperparameters, replay_interval=10, and trunk_lr_scale=0.1 locked pre-run to prevent post-hoc tuning)"
+test_environment: "Seed-isolated held-out 5x5 GridWorld probes per task after each phase (split=test) with updates/memory writes/RNG drift disabled + matched single-task from-scratch baselines + seed-101 repeatability checks"
+baselines:
+  - random_no_memory
+  - tabular_q_onehot_replay_reservoir_balanced
+  - linear_rate_task_head_no_memory_live_td
+  - linear_rate_task_head_replay_per_task_fifo_live_td_interval1
+  - linear_rate_task_head_replay_per_task_fifo_live_td_interval10
+  - snn_surrogate_task_head_no_memory_live_td_trunk1_0
+  - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval1_trunk1_0
+  - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_trunk1_0
+  - snn_surrogate_task_head_no_memory_live_td_trunk0_1
+  - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval1_trunk0_1
+matched_budgets:
+  env_episodes_per_phase: 35
+  eval_episodes_per_task: 5
+  memory_capacity: 450
+  replay_steps_per_triggered_step: 1
+  replay_interval_values: [1, 10]
+  target_sync_steps: 0
+  trunk_lr_scale_values: [1.0, 0.1]
+  parameter_count_disclosure: >
+    trunk_lr_scale adds 0 trainable parameters, 0 non-trainable shadow/anchor/Fisher
+    parameters (target_shadow_parameter_count=0 under live_td), and 0 context
+    bits. Splitting Adam parameters into two groups (fc_in vs heads) reuses the
+    exact per-parameter exp_avg and exp_avg_sq buffers (2 * total_params floats)
+    with 0 extra tensor elements. Exact parameter counts logged verbatim:
+    snn_surrogate_task_head=620 (224 fc_in + 396 heads); snn_surrogate_onehot=452
+    (320 fc_in + 132 head); linear_rate_task_head=84; tabular_q_onehot logs active
+    table entries; random=0.
+  compute_ceiling: >
+    CPU-only, torch.set_num_threads(1), max_total_batch_wall_clock_sec=1800 calibrated
+    from EXP-0011 (495.2s total across 18 conditions including 7 SNN conditions; each
+    3-condition SNN group took <= 150.061s). EXP-0012 runs 8 SNN conditions split via
+    --group {fast, snn_task_head_ctrl, snn_task_head_trunk_slow,
+    snn_auxiliary_ablation, repeatability, all} so every group contains <= 3 SNN
+    conditions and stays <= 600s wall-clock (expected ~530-600s total).
+primary_metrics:
+  - average_final_return
+  - average_final_completion
+  - mean_forgetting
+  - mean_transfer_vs_scratch
+secondary_metrics:
+  - per_task_final_return
+  - per_task_forgetting
+  - per_task_memory_counts
+  - trunk_lr_scale
+  - fc_in_learning_rate
+  - replay_interval
+  - replay_steps
+  - parameter_count
+  - total_env_steps
+  - wall_clock_sec
+  - transition_digest
+leakage_controls:
+  - EpisodicMemory and ReplaySampler strictly enforce split == "train".
+  - trunk_lr_scale is a static optimizer multiplier configured pre-run with zero phase-boundary or held-out test knowledge.
+  - replay_interval triggers solely from cumulative online training steps ((step_offset + env_steps + 1) % replay_interval == 0).
+  - Task-IL context exposes only opaque discrete task_id index (0, 1, 2) identically at train and test phase boundaries; never expose goal coordinates, obstacles, or test seeds.
+  - Task-IL results must be labeled explicitly as Task-IL and never claimed as un-cued Domain-IL or zero-shot unseen-task transfer.
+  - Held-out split="test" probes freeze weights, skip memory writes/replay, and restore learner RNG state.
+  - Zero external Allen VISp data or summary statistics are loaded or touched.
+data_needs: "None. Purely synthetic deterministic 5x5 GridWorld environments; no external downloads or licensing actions."
+compute_budget: "CPU-only, 13 conditions x 5 seeds = 65 continual runs (+ matched from-scratch baselines + 2 seed-101 repeatability pairs), aggregate ceiling 1800s wall-clock with <= 600s per --group split."
+seeds: [101, 102, 103, 104, 105]
+run_count: 65
+exclusion_rules:
+  - Exclude zero runs silently. Exclude only runs that crash, leak split != "train" records, or produce NaN/Inf weights; record any excluded run verbatim and treat protocol/determinism failures as invalidating engineering defects.
+success_vs_failure_criteria:
+  tabular_q_parity_gate: >
+    tabular_q_onehot_replay_reservoir_balanced retains average_final_completion >= 0.75
+    and mean_forgetting <= 0.05 across seeds [101..105].
+  trunk_free_control_gate: >
+    Unchanged linear_rate_task_head_replay_per_task_fifo_live_td_interval10 passes
+    mean_forgetting <= 0.15 and average_final_completion >= 0.55 across seeds
+    [101..105], while linear_rate_task_head_no_memory_live_td retains 0.0000 forgetting.
+  snn_h3f_success_gate: >
+    H3f is supported only if ALL hold across seeds [101..105] on
+    snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_trunk0_1:
+    (1) tabular_q_parity_gate and trunk_free_control_gate pass;
+    (2) average_final_completion >= 0.70 AND mean_forgetting <= 0.15 AND
+        average_final_return > 0.0;
+    (3) beats matched trunk_lr_scale=1.0 control (EXP-0011 best SNN arm:
+        0.587 completion, +0.0251 return), both no_memory controls
+        (trunk1_0 and trunk0_1), and matched interval1_trunk0_1 control;
+    (4) seed-101 repeatability yields bitwise identical continual metrics and
+        transition_digest.
+    Default retention rule: MemoryConfig.replay_interval = 1 and
+    LearnerConfig.trunk_lr_scale = 1.0 MUST remain codebase defaults until this
+    gate passes and a separate owner-approved change promotes defaults.
+  diagnostic_failure_rules: >
+    - Outcome B (Unanchored Trunk Drift Persists): trunk_free_control_gate passes
+      and Task A/scratch SNN acquisition does not collapse, yet primary
+      interval10 + trunk_lr_scale = 0.1 arm stays < 0.70 completion or > 0.15
+      forgetting -> falsifies unanchored slow LR under Adam; next target is
+      Fisher/EWC fc_in anchoring or Task-C capacity review.
+    - Outcome C (Trunk Under-Plasticity): trunk_lr_scale = 0.1 degrades
+      Phase-1 Task A (R_{1,0}) or from-scratch Task A/B mean return by > 0.25
+      relative to trunk_lr_scale = 1.0 -> falsifies step-0 slow trunk LR; next
+      target is post-Phase-0 trunk consolidation/freezing.
+    - Any NaN/Inf, repeatability mismatch, split leakage, gradient/LR leakage
+      beyond trunk_lr_scale, checkpoint round-trip mismatch, or hash regression
+      on EXP-0001..EXP-0011 invalidates completion.
+analysis_plan: >
+  Report per-condition mean, std, min, and max across seeds [101..105] plus
+  per-seed return/completion matrices; compute paired within-seed deltas for
+  (a) trunk_lr_scale=0.1 vs 1.0 at interval=10, (b) interval=10 vs interval=1 at
+  trunk_lr_scale=0.1, (c) replay vs no_memory at trunk_lr_scale=0.1, and
+  (d) per_task_fifo vs reservoir at trunk_lr_scale=0.1; verify unchanged
+  linear_rate and tabular_q parity; log exact parameter counts, optimizer
+  param-group LRs, replay_steps, total_env_steps, and wall_clock_sec; verify
+  bitwise seed-101 repeatability on
+  snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10_trunk0_1 and
+  snn_surrogate_onehot_replay_per_task_fifo_live_td_interval10_trunk0_1.
+expected_failure_modes:
+  - Uniform trunk_lr_scale = 0.1 from step 0 may slow Phase-1 Task A or Task C representation formation on short 35-episode phases (Outcome C).
+  - Adam's adaptive gradient normalization may preserve non-trivial per-step fc_in drift (~0.001 per step without anchor attraction), leaving Task C or Task A/B unstable without Fisher/EWC anchoring (Outcome B).
+  - onehot_input with trunk_lr_scale = 0.1 may still underperform task_head if shared fc_out weights overwrite across tasks.
+source_ids:
+  - pytorch-install
+owner_approval: "pending"
