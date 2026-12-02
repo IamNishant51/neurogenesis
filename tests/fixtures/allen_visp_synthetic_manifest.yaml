@@ -1,0 +1,20 @@
+schema_version: 1
+source_name: "Synthetic Offline Fixture"
+source_url: "https://celltypes.brain-map.org/"
+dataset_title: "Synthetic Mouse VISp Fixture"
+accession_or_persistent_id: "synthetic-fixture:mus-musculus-visp"
+version: "1.0.0-synthetic"
+retrieved_at_utc: "2026-12-02T00:00:00Z"
+species: "Mus musculus"
+brain_region: "VISp"
+modality: "whole-cell current-clamp patch-clamp electrophysiology (synthetic test fixture)"
+license_spdx: "Apache-2.0"
+license_url: "https://www.apache.org/licenses/LICENSE-2.0"
+access_requirements:
+  - "Synthetic offline test fixture created for NeuroGenesis T062"
+redistribution_allowed: true
+raw_data_location: "tests/fixtures/allen_visp_synthetic_bundle.json"
+checksums:
+  - algorithm: "sha256"
+    value: "PLACEHOLDER_COMPUTED_IN_TEST_OR_UPDATED"
+    path: "tests/fixtures/allen_visp_synthetic_bundle.json"

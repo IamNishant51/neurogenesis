@@ -81,14 +81,38 @@ sources:
     title: Allen Cell Types Database API
     type: official
     url: https://brain-map.org/support/documentation/cell-types-database-api
-    scope: Cell-level electrophysiology, morphology, features and neuronal models. Verify species for every record; widely used Cell Types Database recordings are mouse data.
+    portal_url: https://celltypes.brain-map.org/
+    checked_at: "2026-12-02"
+    scope: Cell-level electrophysiology, morphology, precomputed EphysFeature/EphysSweep tables and neuronal models via RMA REST API (api.brain-map.org) and NWB. Verify species for every record (1,920 Mus musculus specimens observed in live RMA query on 2026-12-02).
+  - id: allen-terms-of-use
+    title: Allen Institute Terms of Use
+    type: official
+    url: https://alleninstitute.org/legal/terms-of-use
+    updated_at: "2026-10-23"
+    checked_at: "2026-12-02"
+    scope: Governing legal terms for Allen Institute sites and datasets; restricts use and redistribution to non-commercial research/education, prohibits commercial redistribution without written permission, and includes the Freedom to Innovate clause.
+  - id: allen-citation-policy
+    title: Allen Institute Citation Policy
+    type: official
+    url: https://alleninstitute.org/legal/citation-policy
+    checked_at: "2026-12-02"
+    scope: Mandatory dataset, primary publication, and permalink citation obligations for Allen Institute open resources.
+  - id: gouwens-2019-mouse-visual
+    title: Classification of electrophysiological and morphological types in mouse visual cortex
+    type: primary-paper
+    doi: https://doi.org/10.1038/s41593-019-0417-0
+    url: https://www.nature.com/articles/s41593-019-0417-0
+    date: "2019"
+    scope: Primary peer-reviewed publication for mouse visual cortex electrophysiological and morphological cell types in the Allen Cell Types Database.
+    caveat: Single-cell in vitro slice patch-clamp recordings from mouse visual cortex; does not measure behavior, learning, or whole-brain cognition.
   - id: allensdk
     title: AllenSDK documentation
     type: tool-docs
     url: https://allensdk.readthedocs.io/en/latest/
     source_url: https://github.com/AllenInstitute/AllenSDK
-    scope: Python access to selected Allen Institute data resources.
-    caveat: Check maintenance status and compatibility before depending on it.
+    checked_at: "2026-12-02"
+    scope: Python access to selected Allen Institute data resources (evaluated for M6 on 2026-12-02).
+    caveat: PyPI release 2.16.2 (2023-11-30) requires numpy<1.24, pandas==1.5.3, scipy<1.11 and is incompatible with this repository's Python 3.12 / numpy>=2.1 environment; do not install in pyproject.toml.
   - id: logothetis-2001-bold
     title: Neurophysiological investigation of the basis of the fMRI signal
     type: primary-paper

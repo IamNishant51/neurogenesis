@@ -1,0 +1,43 @@
+schema_version: 1
+source_name: Allen Brain Map - Allen Cell Types Database
+source_url: https://celltypes.brain-map.org/
+dataset_title: Allen Cell Types Database - Mouse VISp Whole-Cell Electrophysiology
+  Feature Subset
+accession_or_persistent_id: allen-cell-types-db:Mus-musculus-VISp-LongSquare
+version: 2018-06-mouse-expansion; CellTypes_Ephys_Overview_v2_2017-10-16; RMA-v2
+retrieved_at_utc: '2026-12-02T06:57:02.148195+00:00'
+species: Mus musculus
+brain_region: VISp (Primary visual area)
+modality: whole-cell current-clamp patch-clamp electrophysiology (precomputed features
+  and per-sweep summaries)
+experiment_or_task: Long Square (1.0 s step current injections, -110 pA to rheobase
+  + 160 pA)
+license_spdx: NOASSERTION
+license_url: https://alleninstitute.org/legal/terms-of-use
+data_use_terms_url: https://alleninstitute.org/legal/citation-policy
+access_requirements:
+- Public unauthenticated HTTPS RMA API access; no registration, API key, payment,
+  or click-through DUA gate
+- Non-commercial research and educational use only (Allen Institute Terms of Use,
+  updated 2026-10-23)
+- Proper dataset and primary publication citation required (Allen Institute Citation
+  Policy)
+- Commercial redistribution prohibited without written permission (terms@alleninstitute.org);
+  raw data kept external to Git
+- 'Freedom to Innovate clause: no IP infringement claims against Allen Institute for
+  independently developed Improvements'
+redistribution_allowed: false
+raw_data_location: data/raw/allen_cell_types/mus_musculus_visp/allen_visp_long_square_subset.json
+checksums:
+- algorithm: sha256
+  value: 568c2ffadd87939c0d5e52b94d92e07086ad0dd248d215782bd27bbf61be724b
+  path: data/raw/allen_cell_types/mus_musculus_visp/allen_visp_long_square_subset.json
+source_paper_doi: 10.1038/s41593-019-0417-0
+notes: 'Planned subset (acquired only after T060-T061 gate clearance): deterministic
+  query of the first 6 spiny and first 6 aspiny Mus musculus VISp specimens ordered
+  ascending by specimen__id with complete Long Square features (vrest [mV], ri/input_resistance_mohm
+  [MOhm], tau [ms], threshold_i_long_square [pA], threshold_v_long_square [mV], fast_trough_v_long_square
+  [mV], f_i_curve_slope [Hz/pA], adaptation [dimensionless], latency [s], avg_isi
+  [ms]) and associated Long Square EphysSweep records (stimulus_absolute_amplitude
+  [pA despite legacy stimulus_units=''Amps''], stimulus_duration [s], num_spikes [int
+  or null->0 when subthreshold]).'

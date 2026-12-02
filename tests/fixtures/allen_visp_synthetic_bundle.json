@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "source": "Synthetic offline fixture matching Allen Cell Types RMA JSON schema",
+  "species": "Mus musculus",
+  "modality": "whole-cell current-clamp patch-clamp electrophysiology",
+  "units": {
+    "vrest": "mV",
+    "ri": "MOhm",
+    "tau": "ms",
+    "threshold_v_long_square": "mV",
+    "fast_trough_v_long_square": "mV",
+    "threshold_i_long_square": "pA",
+    "f_i_curve_slope": "Hz/pA",
+    "avg_isi": "ms",
+    "latency": "s",
+    "adaptation": "dimensionless",
+    "sweep_stimulus_amplitude": "pA",
+    "sweep_stimulus_duration": "s"
+  },
+  "specimens": [
+    {
+      "specimen_id": 900001,
+      "specimen_name": "SYNTH-SPINY-01",
+      "species": "Mus musculus",
+      "brain_region": "VISp5",
+      "dendrite_type": "spiny",
+      "vrest": -68.0,
+      "ri": 180.0,
+      "tau": 22.0,
+      "threshold_i_long_square": 80.0,
+      "threshold_v_long_square": -42.0,
+      "fast_trough_v_long_square": -52.0,
+      "f_i_curve_slope": 0.16,
+      "adaptation": 0.04,
+      "latency": 0.055,
+      "avg_isi": 62.5
+    },
+    {
+      "specimen_id": 900002,
+      "specimen_name": "SYNTH-ASPINY-02",
+      "species": "Mus musculus",
+      "brain_region": "VISp4",
+      "dendrite_type": "aspiny",
+      "vrest": -66.0,
+      "ri": 140.0,
+      "tau": 12.0,
+      "threshold_i_long_square": 120.0,
+      "threshold_v_long_square": -40.0,
+      "fast_trough_v_long_square": -60.0,
+      "f_i_curve_slope": 0.45,
+      "adaptation": 0.01,
+      "latency": 0.025,
+      "avg_isi": 25.0
+    }
+  ],
+  "sweeps": [
+    {
+      "specimen_id": 900001,
+      "sweep_number": 10,
+      "stimulus_name": "Long Square",
+      "stimulus_absolute_amplitude": -50.0,
+      "stimulus_duration": 1.0,
+      "stimulus_units": "Amps",
+      "num_spikes": null
+    },
+    {
+      "specimen_id": 900001,
+      "sweep_number": 11,
+      "stimulus_name": "Long Square",
+      "stimulus_absolute_amplitude": 80.0,
+      "stimulus_duration": 1.0,
+      "stimulus_units": "Amps",
+      "num_spikes": 2
+    },
+    {
+      "specimen_id": 900001,
+      "sweep_number": 12,
+      "stimulus_name": "Long Square",
+      "stimulus_absolute_amplitude": 120.0,
+      "stimulus_duration": 1.0,
+      "stimulus_units": "Amps",
+      "num_spikes": 9
+    },
+    {
+      "specimen_id": 900002,
+      "sweep_number": 20,
+      "stimulus_name": "Long Square",
+      "stimulus_absolute_amplitude": 120.0,
+      "stimulus_duration": 1.0,
+      "stimulus_units": "Amps",
+      "num_spikes": 3
+    },
+    {
+      "specimen_id": 900002,
+      "sweep_number": 21,
+      "stimulus_name": "Long Square",
+      "stimulus_absolute_amplitude": 160.0,
+      "stimulus_duration": 1.0,
+      "stimulus_units": "Amps",
+      "num_spikes": 21
+    }
+  ]
+}
