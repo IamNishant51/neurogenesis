@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/system-architecture.svg" alt="Proposed NeuroGenesis system architecture" width="100%" />
+  <img src="assets/neurogenesis-architecture.png" alt="Proposed NeuroGenesis system architecture" width="100%" />
 </p>
 
 > **Current status:** This repository contains the research specification, architecture, data-governance rules and staged implementation plan. The runnable research core has not yet been implemented. The first milestone is M0 in [TASKS.md](TASKS.md).
@@ -53,13 +53,13 @@ The primary hypothesis (H1) is that combining predictive state representations, 
 
 The diagram shows the **proposed software architecture**, not a literal map of human brain regions. The environment, learner, memory, plasticity controller and evaluator are separate modules so each mechanism can be tested independently.
 
-![NeuroGenesis system architecture](assets/system-architecture.svg)
+![NeuroGenesis system architecture](assets/neurogenesis-architecture.png)
 
 ## Experience-driven learning cycle
 
 The learner observes an environment, predicts what may happen, acts, measures the resulting error and feedback, and updates selected state or parameters. Eligible experiences may later be replayed. A slower controller may adapt approved learning parameters after the basic mechanisms are validated.
 
-![NeuroGenesis experience-driven learning cycle](assets/learning-cycle.svg)
+![NeuroGenesis experience-driven learning cycle](assets/neurogenesis-learning-loop.png)
 
 Prediction error is not automatically curiosity. Noisy or unpredictable inputs can produce large errors without being informative. The project therefore evaluates random exploration, reward-only, prediction-error, learning-progress and uncertainty/information-gain conditions separately.
 
@@ -67,7 +67,7 @@ Prediction error is not automatically curiosity. Noisy or unpredictable inputs c
 
 The figure illustrates candidate computational abstractions: a simplified leaky integrate-and-fire (LIF) unit, a pair-based spike-timing-dependent plasticity (STDP) curve, and a three-factor learning abstraction.
 
-![Simplified neural mechanisms under study](assets/neural-mechanisms.svg)
+![Simplified neural mechanisms under study](assets/neurogenesis-neural-mechanisms.svg)
 
 These models are simplifications. STDP effects vary by cell type, brain region and experimental conditions. A simulated neuron is not a biological neuron, and a model matching one neural statistic is not a model of a human mind. See [SCIENTIFIC_SCOPE.md](SCIENTIFIC_SCOPE.md) and [architecture/LEARNING_RULES.md](architecture/LEARNING_RULES.md).
 
@@ -87,7 +87,7 @@ Every hypothesis requires a preregistered experiment card. Negative results must
 
 The work is staged. Do not skip baseline and reproducibility work, and do not begin large neuroscience-data downloads before an exact dataset has been selected and approved.
 
-![NeuroGenesis research roadmap](assets/research-roadmap.svg)
+![NeuroGenesis research roadmap](assets/neurogenesis-roadmap.svg)
 
 | Milestone | Scope | Exit evidence |
 |---|---|---|
@@ -149,7 +149,7 @@ Agent-specific entry points: [Antigravity](agents/ANTIGRAVITY.md) · [OpenCode](
 | implementation/ | Technical stack, package layout and staged plan |
 | operations/ | Security, safety and maintenance |
 | TASKS.md | Ordered implementation backlog |
-| assets/ | Source-controlled README diagrams in SVG format |
+| assets/ | Source-controlled hand-drawn README diagrams |
 
 ## Scientific integrity
 
