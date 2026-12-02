@@ -5,7 +5,10 @@ from neurogenesis.learners.baselines import (
     Policy,
     RandomPolicy,
     TabularQLearner,
+    augment_observation_with_task,
     build_learner,
+    count_learner_parameters,
+    encode_task_onehot,
 )
 from neurogenesis.learners.exploration import (
     ExplorationStrategy,
@@ -43,8 +46,11 @@ __all__ = [
     "SpikingForwardResult",
     "SpikingPolicyNetwork",
     "TabularQLearner",
+    "augment_observation_with_task",
     "build_exploration_strategy",
     "build_learner",
     "build_plasticity_strategy",
+    "count_learner_parameters",
     "encode_rate_spikes",
+    "encode_task_onehot",
 ]

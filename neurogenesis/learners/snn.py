@@ -53,13 +53,17 @@ class SpikingPolicyNetwork(nn.Module):
         output_dim: int,
         config: SNNConfig | None = None,
         *,
+        num_heads: int = 1,
         seed: int = 0,
     ) -> None:
         super().__init__()
         if input_dim < 1 or output_dim < 1:
             raise ValueError("input_dim and output_dim must be >= 1.")
+        if num_heads < 1:
+            raise ValueError("num_heads must be >= 1.")
         self.input_dim = input_dim
         self.output_dim = output_dim
+        self.num_heads = num_heads
         self.config = config or SNNConfig()
 
         self.fc_in = nn.Linear(input_dim, self.config.hidden_size)
@@ -77,6 +81,9 @@ class SpikingPolicyNetwork(nn.Module):
             ),
         )
         self.fc_out = nn.Linear(self.config.hidden_size, output_dim)
+        self.extra_heads = nn.ModuleList(
+            [nn.Linear(self.config.hidden_size, output_dim) for _ in range(num_heads - 1)]
+        )
         self._init_weights(seed)
 
     def _init_weights(self, seed: int) -> None:
@@ -87,6 +94,15 @@ class SpikingPolicyNetwork(nn.Module):
             nn.init.uniform_(self.fc_in.bias, a=0.25, b=0.75, generator=gen)
             nn.init.normal_(self.fc_out.weight, mean=0.0, std=0.05, generator=gen)
             nn.init.zeros_(self.fc_out.bias)
+            for head in self.extra_heads:
+                assert isinstance(head, nn.Linear)
+                nn.init.normal_(head.weight, mean=0.0, std=0.05, generator=gen)
+                nn.init.zeros_(head.bias)
+
+    def _head_for(self, task_index: int) -> nn.Module:
+        if not (0 <= task_index < self.num_heads):
+            raise ValueError(f"task_index {task_index} is outside [0, {self.num_heads}).")
+        return self.fc_out if task_index == 0 else self.extra_heads[task_index - 1]
 
     def reset_state(self, batch_size: int = 1) -> None:
         """Reset hidden LIF membrane potentials and refractory timers."""
@@ -98,6 +114,7 @@ class SpikingPolicyNetwork(nn.Module):
         *,
         initial_state: tuple[Tensor, Tensor] | None = None,
         persist_state: bool = True,
+        task_index: int = 0,
     ) -> SpikingForwardResult:
         """Run `num_steps` LIF ticks and return readout Q-values plus spike/membrane traces."""
         squeeze = x.ndim == 1
@@ -129,7 +146,7 @@ class SpikingPolicyNetwork(nn.Module):
         spike_train = torch.stack(spike_steps, dim=0)
         membrane_trace = torch.stack(membrane_steps, dim=0)
         rates = spike_train.mean(dim=0)
-        readout = self.fc_out(rates)
+        readout = self._head_for(task_index)(rates)
         if squeeze:
             readout = readout.squeeze(0)
         return SpikingForwardResult(
@@ -146,6 +163,7 @@ class SpikingPolicyNetwork(nn.Module):
             "schema_version": 1,
             "input_dim": self.input_dim,
             "output_dim": self.output_dim,
+            "num_heads": self.num_heads,
             "config": asdict(self.config),
             "state_dict": self.state_dict(),
         }
@@ -163,6 +181,7 @@ class SpikingPolicyNetwork(nn.Module):
             input_dim=int(payload["input_dim"]),
             output_dim=int(payload["output_dim"]),
             config=cfg,
+            num_heads=int(payload.get("num_heads", 1)),
         )
         state_dict = payload["state_dict"]
         net.lif.reset_state(batch_size=int(state_dict["lif.membrane_mv"].shape[0]))
@@ -190,10 +209,17 @@ class SNNQLearner:
         discount: float = 0.95,
         epsilon: float = 0.1,
         trainable: bool = True,
+        num_heads: int = 1,
         seed: int = 0,
     ) -> None:
+        if num_heads < 1:
+            raise ValueError("num_heads must be >= 1.")
+        if num_heads > 1 and plasticity_config is not None and plasticity_config.enabled:
+            raise ValueError("task_head mode does not support local plasticity.")
         self.observation_dim = observation_dim
         self.action_count = action_count
+        self.num_heads = num_heads
+        self._active_task_index = 0
         self.learning_rate = learning_rate
         self.discount = discount
         self.epsilon = epsilon
@@ -257,6 +283,7 @@ class SNNQLearner:
             input_dim=observation_dim,
             output_dim=action_count,
             config=snn_config,
+            num_heads=num_heads,
             seed=seed,
         )
         if not self.trainable:
@@ -286,6 +313,12 @@ class SNNQLearner:
         self._last_prediction_error = 0.0
         self._last_intrinsic_reward = 0.0
 
+    def set_task_context(self, task_index: int) -> None:
+        """Select active task readout head by opaque integer index."""
+        if not (0 <= task_index < self.num_heads):
+            raise ValueError(f"task_index {task_index} is outside [0, {self.num_heads}).")
+        self._active_task_index = task_index
+
     def act(self, observation: Observation) -> int:
         obs_t = torch.tensor(observation, dtype=torch.float32)
         self._pre_act_state = (
@@ -293,7 +326,7 @@ class SNNQLearner:
             self.network.lif.refractory_ms_remaining.clone(),
         )
         with torch.no_grad():
-            res = self.network(obs_t, persist_state=True)
+            res = self.network(obs_t, persist_state=True, task_index=self._active_task_index)
         self._post_act_state = (
             self.network.lif.membrane_mv.clone(),
             self.network.lif.refractory_ms_remaining.clone(),
@@ -328,7 +361,10 @@ class SNNQLearner:
                 next_max = 0.0
             else:
                 next_res = self.network(
-                    next_obs_t, initial_state=self._post_act_state, persist_state=False
+                    next_obs_t,
+                    initial_state=self._post_act_state,
+                    persist_state=False,
+                    task_index=self._active_task_index,
                 )
                 next_max = float(next_res.readout.max().item())
             target = effective_reward + self.discount * next_max
@@ -343,6 +379,7 @@ class SNNQLearner:
             in_plast=self._in_plasticity,
             out_plast=self._out_plasticity,
             record_norm=True,
+            task_index=self._active_task_index,
         )
 
     def _zero_lif_state(self) -> tuple[Tensor, Tensor]:
@@ -360,6 +397,8 @@ class SNNQLearner:
         reward: float,
         next_observation: Observation,
         terminated: bool,
+        *,
+        task_index: int | None = None,
     ) -> float:
         """Apply an isolated TD/plasticity update for one replayed transition.
 
@@ -368,6 +407,9 @@ class SNNQLearner:
         """
         if not self.trainable and self.plasticity_rule == "fixed":
             return 0.0
+        idx = self._active_task_index if task_index is None else task_index
+        if not (0 <= idx < self.num_heads):
+            raise ValueError(f"task_index {idx} is outside [0, {self.num_heads}).")
         obs_t = torch.tensor(observation, dtype=torch.float32)
         next_obs_t = torch.tensor(next_observation, dtype=torch.float32)
         zero_state = self._zero_lif_state()
@@ -375,7 +417,12 @@ class SNNQLearner:
             if terminated:
                 next_max = 0.0
             else:
-                next_res = self.network(next_obs_t, initial_state=zero_state, persist_state=False)
+                next_res = self.network(
+                    next_obs_t,
+                    initial_state=zero_state,
+                    persist_state=False,
+                    task_index=idx,
+                )
                 next_max = float(next_res.readout.max().item())
             target = float(reward) + self.discount * next_max
         if self._replay_in_plasticity is not None:
@@ -392,6 +439,7 @@ class SNNQLearner:
             in_plast=self._replay_in_plasticity,
             out_plast=self._replay_out_plasticity,
             record_norm=False,
+            task_index=idx,
         )
 
     def _td_update_step(
@@ -406,13 +454,19 @@ class SNNQLearner:
         in_plast: LocalPlasticityStrategy | None,
         out_plast: LocalPlasticityStrategy | None,
         record_norm: bool,
+        task_index: int = 0,
     ) -> float:
         if not self.trainable or self._optimizer is None:
             with torch.no_grad():
                 resolved_cur = (
                     cur_res
                     if cur_res is not None
-                    else self.network(obs_t, initial_state=initial_state, persist_state=False)
+                    else self.network(
+                        obs_t,
+                        initial_state=initial_state,
+                        persist_state=False,
+                        task_index=task_index,
+                    )
                 )
                 q_cur_val = float(resolved_cur.readout[action].item())
                 td_signed = target - q_cur_val
@@ -467,7 +521,12 @@ class SNNQLearner:
             return td_err
 
         self._optimizer.zero_grad()
-        pred_res = self.network(obs_t, initial_state=initial_state, persist_state=False)
+        pred_res = self.network(
+            obs_t,
+            initial_state=initial_state,
+            persist_state=False,
+            task_index=task_index,
+        )
         q_cur = pred_res.readout[action]
         target_t = torch.tensor(target, dtype=torch.float32)
         loss = 0.5 * (target_t - q_cur).pow(2)
@@ -556,6 +615,7 @@ class SNNQLearner:
             "discount": self.discount,
             "epsilon": self.epsilon,
             "trainable": self.trainable,
+            "num_heads": self.num_heads,
             "snn_config": asdict(self.network.config),
             "plasticity_config": asdict(self.plasticity_config)
             if self.plasticity_config is not None
@@ -616,6 +676,7 @@ class SNNQLearner:
             discount=float(payload["discount"]),
             epsilon=float(payload["epsilon"]),
             trainable=bool(payload["trainable"]),
+            num_heads=int(payload.get("num_heads", 1)),
         )
         if payload.get("exploration_state") is not None:
             learner._exploration.load_state_dict(payload["exploration_state"])

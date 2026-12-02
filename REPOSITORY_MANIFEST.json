@@ -4,7 +4,7 @@
   "description": "Research-first, brain-inspired continual-learning system exploring predictive learning, plasticity, memory, curiosity and controlled meta-adaptation.",
   "visibility_recommendation": "private",
   "generated_at": "2026-12-02",
-  "document_count": 141,
+  "document_count": 145,
   "files": [
     ".github/workflows/ci.yml",
     ".gitignore",
@@ -61,6 +61,7 @@
     "experiments/reports/EXP-0005-m5-meta-transfer.md",
     "experiments/reports/EXP-0006-m6-mouse-lif-calibration.md",
     "experiments/reports/EXP-0007-m7-controlled-evolution.md",
+    "experiments/reports/EXP-0008-phase2-task-context-replay.md",
     "experiments/run_exp0001.py",
     "experiments/run_exp0002.py",
     "experiments/run_exp0003.py",
@@ -68,6 +69,7 @@
     "experiments/run_exp0005.py",
     "experiments/run_exp0006.py",
     "experiments/run_exp0007.py",
+    "experiments/run_exp0008.py",
     "implementation/ENVIRONMENT_BASELINE.md",
     "implementation/IMPLEMENTATION_PLAN.md",
     "implementation/M0_PLAN.md",
@@ -129,6 +131,7 @@
     "tests/smoke/test_exp0005_card_and_repeatability.py",
     "tests/smoke/test_exp0006_card_and_repeatability.py",
     "tests/smoke/test_exp0007_m7_smoke.py",
+    "tests/smoke/test_exp0008_card_and_repeatability.py",
     "tests/unit/test_allen_data_adapter.py",
     "tests/unit/test_candidate_schema.py",
     "tests/unit/test_config_and_manifest.py",
@@ -145,6 +148,7 @@
     "tests/unit/test_replay_sampler.py",
     "tests/unit/test_reward_modulated_stdp.py",
     "tests/unit/test_spiking_network.py",
+    "tests/unit/test_task_context.py",
     "tests/unit/test_task_generator.py",
     "uv.lock"
   ]

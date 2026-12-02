@@ -18,6 +18,7 @@ from neurogenesis.config.schema import (
     PlasticityConfig,
     PredictionConfig,
     SNNConfig,
+    TaskContextConfig,
 )
 
 
@@ -87,6 +88,10 @@ def load_config(path: str | Path) -> ExperimentConfig:
                 raise ValueError("learner.meta.bounds must be a list of mappings.")
             meta_kwargs["bounds"] = tuple(MetaBound(**b) for b in raw_bounds)
         learner_kwargs["meta"] = MetaControllerConfig(**meta_kwargs)
+    if "context" in learner_kwargs and learner_kwargs["context"] is not None:
+        if not isinstance(learner_kwargs["context"], dict):
+            raise ValueError("learner.context section must be a mapping.")
+        learner_kwargs["context"] = TaskContextConfig(**learner_kwargs["context"])
 
     return ExperimentConfig(
         schema_version=int(raw.get("schema_version", 1)),

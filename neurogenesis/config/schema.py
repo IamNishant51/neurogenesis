@@ -23,6 +23,7 @@ ModulatorMode = Literal["rpe", "reward"]
 ExplorationKind = Literal["random", "reward_only", "prediction_error", "learning_progress"]
 EvictionPolicy = Literal["fifo", "reservoir"]
 ReplayPolicy = Literal["uniform", "task_balanced"]
+TaskContextMode = Literal["none", "onehot_input", "task_head"]
 MetaParameterName = Literal["learning_rate", "eligibility_lr", "tau_e_ms", "replay_steps"]
 
 META_PARAMETER_WHITELIST: frozenset[str] = frozenset(
@@ -34,6 +35,24 @@ META_PARAMETER_HARD_LIMITS: dict[str, tuple[float, float]] = {
     "tau_e_ms": (1.0, 5000.0),
     "replay_steps": (0.0, 10.0),
 }
+
+
+@dataclass(frozen=True)
+class TaskContextConfig:
+    """Typed Task-IL task-context separation config (EXP-0008)."""
+
+    mode: TaskContextMode = "none"
+    num_tasks: int = 3
+
+    def __post_init__(self) -> None:
+        if self.mode not in ("none", "onehot_input", "task_head"):
+            raise ValueError(f"Unsupported task context mode: {self.mode!r}")
+        if (
+            isinstance(self.num_tasks, bool)
+            or not isinstance(self.num_tasks, int)
+            or self.num_tasks < 1
+        ):
+            raise ValueError("num_tasks must be an integer >= 1.")
 
 
 @dataclass(frozen=True)
@@ -311,6 +330,7 @@ class LearnerConfig:
     exploration: ExplorationConfig | None = None
     memory: MemoryConfig | None = None
     meta: MetaControllerConfig | None = None
+    context: TaskContextConfig | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in (
@@ -351,6 +371,19 @@ class LearnerConfig:
             raise ValueError("snn_rstdp requires plasticity rule='rstdp' with enabled=True.")
         if self.kind == "snn_surrogate" and self.plasticity is not None and self.plasticity.enabled:
             raise ValueError("snn_surrogate cannot enable local plasticity; use snn_stdp/rstdp.")
+        if self.context is not None and self.context.mode != "none":
+            if self.kind == "random":
+                raise ValueError(
+                    "random policy ignores observations and only supports context mode 'none'."
+                )
+            if self.kind == "tabular_q" and self.context.mode == "task_head":
+                raise ValueError("tabular_q supports context mode 'none' or 'onehot_input' only.")
+            if (
+                self.plasticity is not None
+                and self.plasticity.enabled
+                and self.context.mode == "task_head"
+            ):
+                raise ValueError("local plasticity learners do not support task_head mode.")
 
 
 @dataclass(frozen=True)
@@ -388,6 +421,8 @@ class ExperimentConfig:
         data["environment"]["obstacles"] = [list(obs) for obs in self.environment.obstacles]
         if self.environment.distractor_cell is not None:
             data["environment"]["distractor_cell"] = list(self.environment.distractor_cell)
+        if self.learner.context is None or self.learner.context.mode == "none":
+            data["learner"].pop("context", None)
         return data
 
     def config_hash(self) -> str:

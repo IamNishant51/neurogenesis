@@ -1,5 +1,5 @@
 id: EXP-0008
-status: proposed # Draft preregistered card for Phase 2 proposal; not approved or executed
+status: complete # Approved by IamNishant51 on 2026-12-02 before implementation; preregistered spec executed without edits
 question: >
   Under the EXP-0004 3-task sequential 5x5 GridWorld continual-learning benchmark
   (task_a_southeast -> task_b_northeast -> task_c_center_wall) with matched
@@ -140,4 +140,4 @@ expected_failure_modes:
   - Task-IL conditioning does not address un-cued Domain-IL or unseen-goal zero-shot generalization.
 source_ids:
   - pytorch-install
-owner_approval: "pending"
+owner_approval: "approved by IamNishant51 on 2026-12-02"

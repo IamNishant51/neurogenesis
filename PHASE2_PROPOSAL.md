@@ -1,6 +1,6 @@
-# NeuroGenesis Phase 2 Proposal (`PROPOSED — PENDING OWNER APPROVAL`)
+# NeuroGenesis Phase 2 Proposal (`APPROVED FOR EXP-0008 BY IamNishant51 ON 2026-12-02`)
 
-> **Status (`HYPOTHESIS` / UNAPPROVED PROPOSAL):** **M0–M7** (`T000`–`T072` in [TASKS.md](TASKS.md)) and final close-out (`FINAL_REPORT.md`) are complete and merged on `main`. This document proposes a single narrow **Phase 2** follow-up grounded directly in observed `EXP-0001`–`EXP-0007` evidence. **No Phase 2 code has been implemented, no new milestone (`M8`) has been created, and no task is approved or marked complete without explicit owner approval.**
+> **Status (`APPROVED FOR EXP-0008`):** **M0–M7** (`T000`–`T072` in [TASKS.md](TASKS.md)) and final close-out (`FINAL_REPORT.md`) are complete and merged on `main`. Repository owner `IamNishant51` approved **EXP-0008** (`task-context separation for continual replay`) on `2026-12-02` for Phase 2 implementation (`P2-01`–`P2-04`) without creating an M8 milestone.
 
 ---
 
@@ -31,9 +31,9 @@
 
 ---
 
-## 3. Draft Phase 2 Charter Addendum (`PROPOSED — PENDING OWNER APPROVAL`)
+## 3. Phase 2 Charter Addendum (`APPROVED FOR EXP-0008 ON 2026-12-02`)
 
-> Proposed addendum to [PROJECT_CHARTER.md](PROJECT_CHARTER.md). Does not take effect until explicitly approved by repository owner `IamNishant51`.
+> Addendum to [PROJECT_CHARTER.md](PROJECT_CHARTER.md), approved by repository owner `IamNishant51` on `2026-12-02` for **EXP-0008**.
 
 ### 3.1 Phase 2 Objective & Hypothesis Extension
 - **Phase 2 Scope (`P2-Scope`):** Evaluate controlled **task-context separation** (`none` vs `onehot_input` vs modular `task_head`) under NeuroGenesis's existing continual-learning protocol (`EXP-0004` 3-task sequential `5x5` `GridWorld` and matched replay/memory budgets) to distinguish true continual weight/replay interference from observation aliasing.
@@ -47,13 +47,13 @@
 - No external electrophysiology data (`M6` Allen subset) may be used to tune or initialize `GridWorld` learners.
 - No changes to `LIFCell`, `snn_stdp`, `snn_rstdp`, `MetaController`, or `M7` self-modification/auto-promotion policies.
 - Explicit disclosure: any condition receiving `task_id` operates under **Task-Incremental Learning (Task-IL)** assumptions rather than un-cued **Domain-IL**; zero-shot unseen-task transfer cannot rely on held-out `task_head` weights that were never trained, so `task_head` evaluation must explicitly distinguish familiar-task retention from unseen-task behavior.
-- Owner approval gate: `EXP-0008` remains `status: proposed` / `owner_approval: pending` until `IamNishant51` approves both this addendum and the experiment card.
+- Owner approval gate: `EXP-0008` is `status: approved` (`owner_approval: "approved by IamNishant51 on 2026-12-02"`); hypotheses, conditions, seeds, budgets, metrics, and failure criteria remain locked to the preregistered card.
 
 ---
 
-## 4. Preregistered Experiment Card Draft
+## 4. Preregistered Experiment Card
 
-The complete preregistered draft card lives at [experiments/cards/EXP-0008-phase2-task-context-replay.yaml](experiments/cards/EXP-0008-phase2-task-context-replay.yaml) (`status: proposed`, `owner_approval: pending`).
+The preregistered card lives at [experiments/cards/EXP-0008-phase2-task-context-replay.yaml](experiments/cards/EXP-0008-phase2-task-context-replay.yaml) (`status: approved`, `owner_approval: "approved by IamNishant51 on 2026-12-02"`).
 
 Summary of its preregistered controls:
 - **Question:** Under the `EXP-0004` 3-task `5x5` sequential `GridWorld` benchmark (`35` eps/phase, `capacity=450`, `replay_steps=1`, seeds `101..105`), how do explicit `onehot_input` context and per-task `task_head` separation compare against existing `none` (6D context-free) across `tabular_q`, `linear_rate`, and `snn_surrogate` with vs without `reservoir + task_balanced` replay?
