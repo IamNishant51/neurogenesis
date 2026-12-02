@@ -1,0 +1,191 @@
+id: EXP-0011
+status: proposed
+question: >
+  Under the EXP-0008/EXP-0009/EXP-0010 Task-IL 3-task sequential 5x5 GridWorld
+  protocol (task_a_southeast -> task_b_northeast -> task_c_center_wall, 35 train
+  episodes/phase, memory capacity = 450, task_balanced replay_steps = 1, seeds
+  101..105), where target_sync_steps = 100 reduced linear_rate_task_head forgetting
+  under per_task_fifo from 0.4640 to 0.2284 but failed <= 0.15 (EXP-0010 Outcome C),
+  does reducing replay update pressure via sub-1:1 replay cadence
+  (MemoryConfig.replay_interval = 10, i.e. 1 replay transition every 10 online steps
+  instead of 1:1) stabilize trunk-free linear_rate_task_head replay (mean_forgetting
+  <= 0.15, completion >= 0.55), and does it cleanly isolate whether shared fc_in
+  trunk drift remains the primary bottleneck in snn_surrogate?
+hypothesis: >
+  1. Primary (Sub-1:1 Replay Cadence Stabilization — H3e): Reducing the
+     replay-to-online update ratio from 1:1 (replay_interval = 1, ~2,300-3,500
+     replay updates per run) to 1:10 (replay_interval = 10, ~230-350 replay updates
+     per run, keeping replay_steps = 1 and all learning rates frozen) prevents
+     off-policy semi-gradient TD(0) replay pressure from overwriting disjoint 28-param
+     readout heads. On trunk-free linear_rate_task_head (0 shared trunk weights),
+     replay_interval = 10 (with per_task_fifo or reservoir, and with or without
+     target_sync_steps = 100) reduces mean_forgetting to <= 0.15 while maintaining
+     average_final_completion >= 0.55.
+  2. Diagnostic Separation vs Shared-Trunk Drift:
+     - Outcome B (Trunk-Drift Isolated): If linear_rate_task_head passes
+       (forgetting <= 0.15, completion >= 0.55) under replay_interval = 10 while
+       snn_surrogate_task_head remains < 0.70 completion or >= 0.25 forgetting,
+       shared fc_in trunk drift is cleanly isolated for a follow-up trunk
+       regularization card without modifying LIF/STDP physics.
+     - Outcome C (Replay-Cadence Alone Falsified): If linear_rate_task_head still
+       suffers > 0.15 forgetting across all replay_interval = 10 conditions,
+       1:1 replay frequency alone is falsified (implicating replay learning-rate
+       scaling lr=0.1 or narrow off-policy state-action coverage).
+  3. Zero Parameter & Zero Optimizer Distortion Advantage: replay_interval = 10
+     adds 0 trainable parameters, 0 shadow parameters, and 0 context bits, and
+     avoids perturbing SNN Adam first/second moments between online and replay steps.
+mechanism_under_test:
+  - MemoryConfig.replay_interval = 10 (trigger replay once every 10 cumulative online training steps instead of every online step; 1 = legacy 1:1 replay cadence)
+  - Tested first on trunk-free linear_rate_task_head across live_td (target_sync_steps=0) and target_sync (target_sync_steps=100) under reservoir and per_task_fifo, then secondarily on snn_surrogate (task_head and onehot_input)
+independent_variables:
+  - reference_and_parity:
+      - random_no_memory
+      - tabular_q_onehot_replay_reservoir_balanced
+  - linear_rate_task_head_primary_isolation:
+      - linear_rate_task_head_no_memory_live_td
+      - linear_rate_task_head_replay_reservoir_live_td_interval1
+      - linear_rate_task_head_replay_reservoir_target_sync_interval1
+      - linear_rate_task_head_replay_reservoir_live_td_interval10
+      - linear_rate_task_head_replay_reservoir_target_sync_interval10
+      - linear_rate_task_head_replay_per_task_fifo_live_td_interval1
+      - linear_rate_task_head_replay_per_task_fifo_target_sync_interval1
+      - linear_rate_task_head_replay_per_task_fifo_live_td_interval10
+      - linear_rate_task_head_replay_per_task_fifo_target_sync_interval10
+  - snn_surrogate_task_head_ctrl:
+      - snn_surrogate_task_head_no_memory_live_td
+      - snn_surrogate_task_head_replay_per_task_fifo_target_sync_interval1
+  - snn_surrogate_task_head_interval10:
+      - snn_surrogate_task_head_replay_reservoir_target_sync_interval10
+      - snn_surrogate_task_head_replay_per_task_fifo_live_td_interval10
+      - snn_surrogate_task_head_replay_per_task_fifo_target_sync_interval10
+  - snn_surrogate_onehot_interval10:
+      - snn_surrogate_onehot_replay_reservoir_target_sync_interval10
+      - snn_surrogate_onehot_replay_per_task_fifo_target_sync_interval10
+controlled_variables:
+  - task_sequence:
+      - task_a_southeast: start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]]
+      - task_b_northeast: start=[0,4], goal=[4,0], obstacles=[[1,3],[2,2],[3,3]]
+      - task_c_center_wall: start=[0,2], goal=[4,2], obstacles=[[2,0],[2,1],[2,2],[2,3]]
+  - episodes_per_phase: 35
+  - eval_episodes_per_task: 5
+  - discount: 0.95
+  - epsilon: 0.1
+  - learning_rates:
+      tabular_q: 0.25
+      linear_rate: 0.1
+      snn_surrogate: 0.01
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - memory_capacity: 450
+  - replay_policy: "task_balanced"
+  - replay_steps_when_enabled: 1
+  - replay_interval_when_enabled: 10
+  - target_sync_steps_when_enabled: 100
+  - seeds: [101, 102, 103, 104, 105]
+training_environment: "3-task sequential 5x5 GridWorld (split=train only in learners and EpisodicMemory)"
+validation_environment: "None (all base hyperparameters, replay_interval=10, and target_sync_steps=100 locked pre-run to prevent post-hoc tuning)"
+test_environment: "Seed-isolated held-out 5x5 GridWorld probes per task after each phase (split=test) with updates/target sync/memory writes/RNG drift disabled + matched single-task from-scratch baselines + seed-101 repeatability check"
+baselines:
+  - random_no_memory
+  - tabular_q_onehot_replay_reservoir_balanced
+  - linear_rate_task_head_no_memory_live_td
+  - linear_rate_task_head_replay_reservoir_live_td_interval1
+  - linear_rate_task_head_replay_reservoir_target_sync_interval1
+  - linear_rate_task_head_replay_per_task_fifo_live_td_interval1
+  - linear_rate_task_head_replay_per_task_fifo_target_sync_interval1
+  - snn_surrogate_task_head_no_memory_live_td
+  - snn_surrogate_task_head_replay_per_task_fifo_target_sync_interval1
+matched_budgets:
+  env_episodes_per_phase: 35
+  eval_episodes_per_task: 5
+  memory_capacity: 450
+  replay_steps_per_triggered_step: 1
+  replay_interval_values: [1, 10]
+  target_sync_interval_updates: [0, 100]
+  parameter_count_disclosure: >
+    replay_interval adds zero trainable parameters, zero non-trainable shadow
+    parameters, and zero context bits. Exact counts must be logged verbatim:
+    linear_rate_task_head=84 trainable (+0 or +84 frozen target shadow);
+    snn_surrogate_task_head=620 trainable (+0 or +620 frozen target shadow);
+    snn_surrogate_onehot=452 trainable (+0 or +452 frozen target shadow);
+    tabular_q_onehot logs active table entries; random=0.
+  compute_ceiling: >
+    CPU-only, torch.set_num_threads(1), max_total_batch_wall_clock_sec=1800 calibrated
+    from EXP-0010 (706.212s across 15 conditions including 7 SNN conditions and 2
+    repeatability pairs). EXP-0011 keeps 7 SNN conditions split via --group
+    {fast, snn_task_head_ctrl, snn_task_head_interval10, snn_onehot_interval10,
+    repeatability, all} so every SNN group contains <= 3 conditions and stays
+    <= 600s wall-clock.
+primary_metrics:
+  - average_final_return
+  - average_final_completion
+  - mean_forgetting
+  - mean_transfer_vs_scratch
+secondary_metrics:
+  - per_task_final_return
+  - per_task_forgetting
+  - per_task_memory_counts
+  - replay_interval
+  - replay_steps
+  - target_sync_count
+  - parameter_count
+  - target_shadow_parameter_count
+  - total_env_steps
+  - wall_clock_sec
+  - transition_digest
+leakage_controls:
+  - EpisodicMemory and ReplaySampler strictly enforce split == "train".
+  - replay_interval triggers solely from cumulative online training step count ((step_offset + env_steps + 1) % replay_interval == 0) with zero future-task or held-out knowledge.
+  - Task-IL context exposes only opaque discrete task_id index (0, 1, 2) identically at train and test phase boundaries; never expose goal coordinates, obstacles, or test seeds.
+  - Task-IL results must be labeled explicitly as Task-IL and never claimed as un-cued Domain-IL or zero-shot unseen-task transfer.
+  - Held-out split="test" probes freeze live/target weights, skip target sync, skip memory writes/replay, and restore learner RNG state.
+  - Zero external Allen VISp data or summary statistics are loaded or touched.
+data_needs: "None. Purely synthetic deterministic 5x5 GridWorld environments; no external downloads or licensing actions."
+compute_budget: "CPU-only, 18 conditions x 5 seeds = 90 continual runs (+ matched from-scratch baselines + 2 seed-101 repeatability pairs), aggregate ceiling 1800s wall-clock with <= 600s per --group split."
+seeds: [101, 102, 103, 104, 105]
+run_count: 90
+exclusion_rules:
+  - Exclude zero runs silently. Exclude only runs that crash, leak split != "train" records, or produce NaN/Inf weights; record any excluded run verbatim and treat protocol/determinism failures as invalidating engineering defects.
+success_vs_failure_criteria:
+  tabular_q_parity_gate: >
+    tabular_q_onehot_replay_reservoir_balanced retains average_final_completion >= 0.75
+    and mean_forgetting <= 0.05 across seeds [101..105].
+  trunk_free_replay_cadence_gate: >
+    At least one replay_interval=10 linear_rate_task_head condition achieves
+    mean_forgetting <= 0.15 (vs 0.2284 best in EXP-0010) and average_final_completion
+    >= 0.55 across seeds [101..105], while linear_rate_task_head_no_memory_live_td
+    retains 0.0000 forgetting.
+  snn_h3e_success_gate: >
+    H3e is supported for SNN continual replay only if all hold across seeds [101..105]:
+    (1) trunk_free_replay_cadence_gate passes;
+    (2) best replay_interval=10 snn_surrogate (task_head or onehot_input) achieves
+        average_final_completion >= 0.70, average_final_return > 0.0, and lowers
+        mean_forgetting by >= 0.15 relative to both
+        snn_surrogate_task_head_replay_per_task_fifo_target_sync_interval1 (0.3232 in
+        EXP-0010) and snn_surrogate_task_head_no_memory_live_td (0.3428);
+    (3) seed-101 repeatability yields bitwise identical metrics and transition_digest.
+  diagnostic_failure_rules: >
+    - Outcome B (Trunk-Drift Isolated): trunk_free_replay_cadence_gate PASSES on
+      linear_rate_task_head, while snn_surrogate_task_head under replay_interval=10
+      stays < 0.70 completion or retains mean_forgetting >= 0.25 -> cleanly isolates
+      shared fc_in trunk drift as the next SNN target.
+    - Outcome C (Replay-Cadence Alone Falsified): linear_rate_task_head with
+      replay_interval=10 retains mean_forgetting > 0.15 across all replay_interval=10
+      conditions -> falsifies 1:1 replay frequency alone (leaving replay LR scaling
+      or coverage-preserving curation for trunk-free linear heads).
+    - Any NaN/Inf, repeatability mismatch, split leakage, or replay_interval=1
+      regression on EXP-0001..EXP-0010 invalidates completion.
+analysis_plan: >
+  Report per-condition mean, std, min, and max across seeds [101..105]; compute paired
+  within-seed deltas between replay_interval=10 and matched replay_interval=1
+  controls across linear_rate_task_head and snn_surrogate; verify tabular_q parity;
+  log exact replay_steps, target_sync_count, trainable parameter_count, and shadow
+  parameter count; verify bitwise seed-101 repeatability on
+  snn_surrogate_task_head_replay_per_task_fifo_target_sync_interval10 and
+  snn_surrogate_onehot_replay_per_task_fifo_target_sync_interval10.
+expected_failure_modes:
+  - Reducing replay updates by 10x may under-rehearse earlier tasks if 1:10 frequency is too sparse on 35-episode phases.
+  - Linear head forgetting may still persist on outlier seeds (e.g. 104/105) if lr=0.1 per replay step or narrow per_task_fifo coverage remains excessive (Outcome C).
+  - Trunk-free linear_rate_task_head may pass <= 0.15 forgetting while snn_surrogate remains unstable due to shared fc_in trunk drift (Outcome B).
+source_ids:
+  - pytorch-install
+owner_approval: "pending"
