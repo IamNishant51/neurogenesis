@@ -283,7 +283,8 @@ def _train_phase(
                     if meta_controller is not None
                     else replay_steps_per_step
                 )
-                if replay_sampler is not None and active_replay > 0:
+                replay_due = (step_offset + env_steps + 1) % memory.config.replay_interval == 0
+                if replay_sampler is not None and active_replay > 0 and replay_due:
                     for rec in replay_sampler.sample(memory, active_replay):
                         rec_task_index = (
                             task_index_by_id[rec.task_id]

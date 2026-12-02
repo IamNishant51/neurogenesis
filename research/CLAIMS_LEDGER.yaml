@@ -82,3 +82,13 @@ claims:
     status: OBSERVED
     sources: [pytorch-install]
     implementation_effect: Record H3d as rejected without post-hoc hyperparameter tuning; require follow-up card design addressing both replay step/coverage stability and shared fc_in trunk drift before claiming SNN continual replay benefit.
+  - id: C-017
+    statement: In Task-IL sequential 5x5 GridWorld (EXP-0011, 5 seeds), reducing replay frequency from 1:1 to 1:10 via MemoryConfig.replay_interval=10 (0 added parameters, replay_steps=1 when triggered) passed the trunk_free_replay_cadence_gate across 3 of 4 linear_rate_task_head conditions (per_task_fifo+live_td 0.0044 forgetting, 0.600 completion, +0.0989 return; reservoir+live_td -0.0016 forgetting, 0.587 completion, +0.0792 return; per_task_fifo+target_sync_steps=100 0.1196 forgetting, 0.587 completion, +0.0752 return; tabular_q parity 1.000 completion, 0.0000 forgetting).
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Preserve MemoryConfig.replay_interval=1 as default for backward compatibility with EXP-0001..EXP-0010, while establishing that 1:1 replay volume caused EXP-0008..EXP-0010 forgetting in trunk-free linear heads.
+  - id: C-018
+    statement: Under EXP-0011 Task-IL 35-episode budgets, replay_interval=10 reduced snn_surrogate_task_head mean forgetting to -0.0356 (+0.0251 return, 0.587 completion) with per_task_fifo+live_td, but failed snn_h3e_success_gate (< 0.70 completion across all 5 interval=10 SNN conditions; target_sync_interval10 conditions retained 0.3228-0.7596 forgetting), yielding preregistered Outcome B (shared fc_in trunk drift isolated).
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Record H3e as rejected for snn_surrogate without post-hoc tuning; focus the next follow-up card on shared fc_in trunk regularization/slow-plasticity alongside sub-1:1 live_td per_task_fifo replay.

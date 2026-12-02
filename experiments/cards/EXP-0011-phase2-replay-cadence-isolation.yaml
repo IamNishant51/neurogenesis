@@ -1,5 +1,5 @@
 id: EXP-0011
-status: proposed
+status: complete
 question: >
   Under the EXP-0008/EXP-0009/EXP-0010 Task-IL 3-task sequential 5x5 GridWorld
   protocol (task_a_southeast -> task_b_northeast -> task_c_center_wall, 35 train
@@ -188,4 +188,4 @@ expected_failure_modes:
   - Trunk-free linear_rate_task_head may pass <= 0.15 forgetting while snn_surrogate remains unstable due to shared fc_in trunk drift (Outcome B).
 source_ids:
   - pytorch-install
-owner_approval: "pending"
+owner_approval: "approved by IamNishant51 on 2026-12-02"

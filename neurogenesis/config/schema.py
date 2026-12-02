@@ -128,6 +128,7 @@ class MemoryConfig:
     eviction_policy: EvictionPolicy = "fifo"
     replay_policy: ReplayPolicy = "uniform"
     replay_steps: int = 0  # replay transitions sampled per online training step (0 disables replay)
+    replay_interval: int = 1  # online training step interval between replay triggers
 
     def __post_init__(self) -> None:
         if self.capacity < 1:
@@ -138,6 +139,12 @@ class MemoryConfig:
             raise ValueError(f"Unsupported replay_policy: {self.replay_policy!r}")
         if self.replay_steps < 0:
             raise ValueError("replay_steps must be >= 0.")
+        if (
+            isinstance(self.replay_interval, bool)
+            or not isinstance(self.replay_interval, int)
+            or self.replay_interval < 1
+        ):
+            raise ValueError("replay_interval must be an integer >= 1.")
 
 
 @dataclass(frozen=True)
@@ -435,6 +442,8 @@ class ExperimentConfig:
             data["learner"].pop("context", None)
         if self.learner.target_sync_steps == 0:
             data["learner"].pop("target_sync_steps", None)
+        if self.learner.memory is not None and self.learner.memory.replay_interval == 1:
+            data["learner"]["memory"].pop("replay_interval", None)
         return data
 
     def config_hash(self) -> str:

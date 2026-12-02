@@ -317,7 +317,10 @@ def run_experiment(
                                     if meta_controller is not None
                                     else config.learner.memory.replay_steps
                                 )
-                                if active_replay_steps > 0:
+                                replay_due = (
+                                    global_step + 1
+                                ) % config.learner.memory.replay_interval == 0
+                                if active_replay_steps > 0 and replay_due:
                                     for replay_rec in replay_sampler.sample(
                                         memory, active_replay_steps
                                     ):

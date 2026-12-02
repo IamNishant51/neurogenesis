@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from neurogenesis.config import ExperimentConfig, LearnerConfig, MemoryConfig, SNNConfig
+from neurogenesis.config import (
+    ExperimentConfig,
+    LearnerConfig,
+    MemoryConfig,
+    SNNConfig,
+    load_config,
+)
 from neurogenesis.experiments import run_experiment
 from neurogenesis.learners import SNNQLearner
 from neurogenesis.memory import (
@@ -145,3 +151,91 @@ def test_snn_observe_replay_preserves_live_lif_state_and_repeats_deterministical
     assert run_a.transition_digest == run_b.transition_digest
     assert run_a.spike_train_digest == run_b.spike_train_digest
     assert run_a.mean_return == run_b.mean_return
+
+
+def test_replay_interval_validation_and_legacy_config_hash(tmp_path: Path) -> None:
+    assert MemoryConfig().replay_interval == 1
+
+    for bad_val in (True, False, 0, -1, -10):
+        with pytest.raises(ValueError, match="replay_interval"):
+            MemoryConfig(replay_interval=bad_val)
+
+    cfg_legacy = ExperimentConfig(
+        experiment_id="HASH-CHECK",
+        seed=42,
+        learner=LearnerConfig(
+            kind="tabular_q",
+            memory=MemoryConfig(
+                capacity=450, eviction_policy="fifo", replay_policy="task_balanced"
+            ),
+        ),
+    )
+    assert "replay_interval" not in cfg_legacy.to_dict()["learner"]["memory"]
+    assert (
+        cfg_legacy.config_hash()
+        == "58eb1eebbf16fcf94a772f511523a2873ec06d18c4dd131dbf64356462b34a17"
+    )
+
+    cfg_default = ExperimentConfig(learner=LearnerConfig(memory=MemoryConfig(replay_steps=1)))
+    cfg_interval_1 = ExperimentConfig(
+        learner=LearnerConfig(memory=MemoryConfig(replay_steps=1, replay_interval=1))
+    )
+    cfg_interval_10 = ExperimentConfig(
+        learner=LearnerConfig(memory=MemoryConfig(replay_steps=1, replay_interval=10))
+    )
+    assert cfg_default.config_hash() == cfg_interval_1.config_hash()
+    assert cfg_interval_1.config_hash() != cfg_interval_10.config_hash()
+    assert cfg_interval_10.to_dict()["learner"]["memory"]["replay_interval"] == 10
+
+    cfg_yaml = tmp_path / "replay_interval.yaml"
+    cfg_yaml.write_text(
+        "schema_version: 1\n"
+        "experiment_id: EXP-REPLAY-INTERVAL-YAML\n"
+        "learner:\n"
+        "  kind: linear_rate\n"
+        "  learning_rate: 0.1\n"
+        "  memory:\n"
+        "    capacity: 120\n"
+        "    eviction_policy: per_task_fifo\n"
+        "    replay_policy: task_balanced\n"
+        "    replay_steps: 1\n"
+        "    replay_interval: 10\n",
+        encoding="utf-8",
+    )
+    loaded = load_config(cfg_yaml)
+    assert loaded.learner.memory is not None
+    assert loaded.learner.memory.replay_interval == 10
+
+
+def test_replay_interval_gating_exact_count_and_split_train(tmp_path: Path) -> None:
+    def _cfg(split: str, interval: int) -> ExperimentConfig:
+        return ExperimentConfig(
+            experiment_id="EXP-REPLAY-GATE",
+            seed=17,
+            split=split,  # type: ignore[arg-type]
+            episodes=5,
+            output_dir=str(tmp_path),
+            learner=LearnerConfig(
+                kind="linear_rate",
+                learning_rate=0.1,
+                memory=MemoryConfig(
+                    capacity=200,
+                    eviction_policy="fifo",
+                    replay_policy="uniform",
+                    replay_steps=1,
+                    replay_interval=interval,
+                ),
+            ),
+        )
+
+    run_i1 = run_experiment(_cfg("train", 1), run_id="interval-1")
+    run_i10 = run_experiment(_cfg("train", 10), run_id="interval-10")
+    run_test_i10 = run_experiment(_cfg("test", 10), run_id="split-test-i10")
+
+    metrics_i1 = json.loads((run_i1.artifact_dir / "metrics.json").read_text(encoding="utf-8"))
+    metrics_i10 = json.loads((run_i10.artifact_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert run_i1.replay_steps == int(metrics_i1["total_steps"]) > 0
+    assert run_i10.replay_steps == int(metrics_i10["total_steps"]) // 10
+    assert 0 < run_i10.replay_steps < run_i1.replay_steps
+    assert run_test_i10.memory_count == 0
+    assert run_test_i10.replay_steps == 0

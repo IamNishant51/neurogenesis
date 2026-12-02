@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from neurogenesis.config import LearnerConfig, MemoryConfig, SNNConfig
 from neurogenesis.environments import GridWorld
@@ -113,3 +114,52 @@ def test_continual_sequence_isolation_and_determinism(tmp_path: Path) -> None:
         (run_a.artifact_dir / "continual_metrics.json").read_text(encoding="utf-8")
     )
     assert metrics_json["memory_stats"]["count"] <= 150
+
+
+def test_continual_replay_interval_scaling_and_legacy_parity(tmp_path: Path) -> None:
+    tasks = default_continual_tasks()
+
+    def _run(interval: int | None, run_id: str) -> Any:
+        mem = (
+            MemoryConfig(
+                capacity=120,
+                eviction_policy="per_task_fifo",
+                replay_policy="task_balanced",
+                replay_steps=1,
+            )
+            if interval is None
+            else MemoryConfig(
+                capacity=120,
+                eviction_policy="per_task_fifo",
+                replay_policy="task_balanced",
+                replay_steps=1,
+                replay_interval=interval,
+            )
+        )
+        cfg = LearnerConfig(
+            kind="linear_rate",
+            learning_rate=0.1,
+            discount=0.95,
+            epsilon=0.1,
+            memory=mem,
+        )
+        return run_continual_sequence(
+            cfg,
+            experiment_id="EXP-CONTINUAL-INTERVAL",
+            seed=101,
+            episodes_per_phase=3,
+            eval_episodes=2,
+            tasks=tasks,
+            output_dir=tmp_path,
+            run_id=run_id,
+        )
+
+    run_default = _run(None, "default")
+    run_i1 = _run(1, "interval-1")
+    run_i10 = _run(10, "interval-10")
+
+    assert run_default.transition_digest == run_i1.transition_digest
+    assert run_default.return_matrix == run_i1.return_matrix
+    assert run_default.replay_steps == run_i1.replay_steps == run_i1.total_env_steps
+    assert run_i10.replay_steps == run_i10.total_env_steps // 10
+    assert 0 < run_i10.replay_steps < run_i1.replay_steps

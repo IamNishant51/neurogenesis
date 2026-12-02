@@ -1,6 +1,6 @@
-# NeuroGenesis EXP-0011 Proposal (`PROPOSED — AWAITING OWNER APPROVAL`)
+# NeuroGenesis EXP-0011 Proposal (`APPROVED FOR EXP-0011 IMPLEMENTATION`)
 
-> **Status (`PROPOSED`):** **EXP-0010** is complete (`status: complete`) on `main` (`95802db`). **EXP-0011** is **not implemented and not run**; this proposal awaits owner (`IamNishant51`) approval of [experiments/cards/EXP-0011-phase2-replay-cadence-isolation.yaml](experiments/cards/EXP-0011-phase2-replay-cadence-isolation.yaml) (`status: proposed`, `owner_approval: "pending"`). Does not modify M0–M7 scope or touch external Allen `VISp` data.
+> **Status (`APPROVED`):** **EXP-0010** is complete (`status: complete`) on `main` (`95802db`). Owner approval (`IamNishant51`, `2026-12-02`) is granted for **EXP-0011** implementation (`P2-11`–`P2-13`) via [experiments/cards/EXP-0011-phase2-replay-cadence-isolation.yaml](experiments/cards/EXP-0011-phase2-replay-cadence-isolation.yaml) (`status: approved`). Does not modify M0–M7 scope or touch external Allen `VISp` data.
 
 ---
 
