@@ -53,7 +53,6 @@ The primary hypothesis (H1) is that combining predictive state representations, 
 
 The diagram shows the **proposed software architecture**, not a literal map of human brain regions. The environment, learner, memory, plasticity controller and evaluator are separate modules so each mechanism can be tested independently.
 
-![NeuroGenesis system architecture](assets/neurogenesis-architecture.png)
 
 ## Experience-driven learning cycle
 
