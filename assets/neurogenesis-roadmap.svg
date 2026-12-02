@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="t d">
+<title id="t">NeuroGenesis research roadmap</title><desc id="d">Eight sequential milestones M0 to M7 on an ascending staircase.</desc>
+<defs><style>
+.line{stroke:#30465c;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.h{font:700 31px Georgia,serif;fill:#23364a}
+.m{font:700 19px Arial,sans-serif;fill:#23364a}
+.s{font:15px Arial,sans-serif;fill:#5a6a7a}
+.dot{stroke:#30465c;stroke-width:2.5}
+</style></defs>
+<rect width="1200" height="560" fill="#fbfaf6"/>
+<text x="52" y="58" class="h">Research roadmap</text>
+<text x="54" y="86" class="s">Sequential research gates · advance only when evidence and acceptance criteria are recorded</text>
+<path d="M90 470H230V430H370V390H510V350H650V310H790V270H930V230H1070V190H1140" class="line"/>
+<g>
+<circle cx="160" cy="430" r="34" fill="#dcebe8" class="dot"/><text x="160" y="438" text-anchor="middle" class="m">M0</text>
+<circle cx="300" cy="390" r="34" fill="#e8e2ee" class="dot"/><text x="300" y="398" text-anchor="middle" class="m">M1</text>
+<circle cx="440" cy="350" r="34" fill="#dcebe8" class="dot"/><text x="440" y="358" text-anchor="middle" class="m">M2</text>
+<circle cx="580" cy="310" r="34" fill="#e8e2ee" class="dot"/><text x="580" y="318" text-anchor="middle" class="m">M3</text>
+<circle cx="720" cy="270" r="34" fill="#dcebe8" class="dot"/><text x="720" y="278" text-anchor="middle" class="m">M4</text>
+<circle cx="860" cy="230" r="34" fill="#e8e2ee" class="dot"/><text x="860" y="238" text-anchor="middle" class="m">M5</text>
+<circle cx="1000" cy="190" r="34" fill="#dcebe8" class="dot"/><text x="1000" y="198" text-anchor="middle" class="m">M6</text>
+<circle cx="1115" cy="150" r="34" fill="#e8e2ee" class="dot"/><text x="1115" y="158" text-anchor="middle" class="m">M7</text>
+</g>
+<g text-anchor="middle">
+<text x="160" y="492" class="m">Baseline</text>
+<text x="300" y="452" class="m">SNN</text>
+<text x="440" y="412" class="m">Plasticity</text>
+<text x="580" y="372" class="m">Prediction</text>
+<text x="720" y="332" class="m">Memory</text>
+<text x="860" y="292" class="m">Meta-learning</text>
+<text x="1000" y="252" class="m">Data pilot</text>
+<text x="1115" y="212" class="m">Evolution</text>
+</g>
+<path d="M76 515Q84 505 98 507H1104Q1118 509 1122 522V545H76Z" fill="#f1eee7" stroke="#c9c2b7" stroke-width="1.4"/>
+<text x="102" y="534" class="m">Exit rule</text>
+<text x="207" y="534" class="s">No milestone is complete until tests, experiment artifacts, limitations and acceptance evidence are committed.</text>
+</svg>

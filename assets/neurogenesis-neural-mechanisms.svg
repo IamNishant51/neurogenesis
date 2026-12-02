@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="t d">
+<title id="t">NeuroGenesis neural mechanisms</title><desc id="d">Leaky integrate-and-fire neuron, membrane potential trace, synapse potentiation and depression, and STDP curve.</desc>
+<defs><style>
+.ink{fill:none;stroke:#263a4e;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.fine{fill:none;stroke:#637488;stroke-width:1.6;stroke-linecap:round}
+.panel{fill:#fffefa;stroke:#263a4e;stroke-width:2}
+.h{font:700 30px Georgia,serif;fill:#23364a}
+.l{font:700 21px Arial,sans-serif;fill:#23364a}
+.s{font:16px Arial,sans-serif;fill:#526477}
+.math{font:italic 21px Georgia,serif;fill:#23364a}
+.teal{fill:#dcebe8}.rose{fill:#f3e2dc}.sand{fill:#f3e8d2}
+</style></defs>
+<rect width="1200" height="720" fill="#fbfaf6"/>
+<text x="52" y="56" class="h">Neural mechanisms under study</text>
+<text x="54" y="86" class="s">Simplified computational abstractions; biological effects vary by cell type and condition.</text>
+<path d="M42 112Q52 102 67 104H572Q586 106 590 120V380H42Z" class="panel"/>
+<text x="70" y="150" class="l">LIF neuron</text>
+<g class="ink">
+<path d="M250 250L205 210L175 190M210 215L180 220L155 205M215 225L190 255L160 262M235 240L215 285L185 300M255 245L245 195L232 172M265 248L285 200L305 178"/>
+<ellipse cx="272" cy="256" rx="44" ry="35" class="teal"/><circle cx="272" cy="256" r="10" fill="#7fa8a0" stroke="none"/>
+<path d="M316 256H390C410 256 420 245 436 235M390 256C410 267 420 278 436 288"/>
+<circle cx="440" cy="233" r="6" fill="#c89a5e"/><circle cx="440" cy="290" r="6" fill="#c89a5e"/>
+</g>
+<text x="272" y="318" text-anchor="middle" class="s">soma / integration</text>
+<path d="M70 348H560" class="fine"/>
+<text x="315" y="372" text-anchor="middle" class="math">τm dV/dt = −(V − Vrest) + R·I(t)</text>
+<path d="M620 112Q630 102 645 104H1133Q1147 106 1151 120V380H620Z" class="panel"/>
+<text x="648" y="150" class="l">Membrane potential</text>
+<path d="M690 320H1080M690 320V180" class="fine"/>
+<path d="M700 320L730 320L742 285L754 320L790 320L802 250L814 320L850 320L862 205L874 320L910 320L922 270L934 320L970 320L982 190L994 320L1030 320L1042 290L1054 320" class="ink"/>
+<text x="885" y="352" text-anchor="middle" class="s">spikes at threshold, then reset</text>
+<path d="M42 410Q52 400 67 402H572Q586 404 590 418V679H42Z" class="panel"/>
+<text x="70" y="448" class="l">Synapse</text>
+<path d="M120 500Q190 470 255 500Q285 515 285 540Q285 565 255 580Q190 610 120 580Z" class="rose" stroke="#263a4e" stroke-width="2"/>
+<path d="M330 500Q400 470 465 500Q495 515 495 540Q495 565 465 580Q400 610 330 580Z" class="teal" stroke="#263a4e" stroke-width="2"/>
+<circle cx="300" cy="525" r="5" fill="#7fa8a0"/><circle cx="315" cy="545" r="5" fill="#7fa8a0"/><circle cx="300" cy="560" r="5" fill="#7fa8a0"/>
+<text x="200" y="640" text-anchor="middle" class="s">Potentiation: strengthen</text>
+<text x="415" y="640" text-anchor="middle" class="s">Depression: weaken</text>
+<path d="M620 410Q630 400 645 402H1133Q1147 404 1151 418V679H620Z" class="panel"/>
+<text x="648" y="448" class="l">STDP</text>
+<path d="M700 560H1080M890 640V480" class="fine"/>
+<path d="M890 560C930 500 970 490 1010 505C1040 518 1060 540 1075 555" stroke="#5f8f7b" stroke-width="7" opacity=".55" fill="none"/>
+<path d="M890 560C850 620 810 630 770 615C740 602 720 580 705 565" stroke="#bd6a5e" stroke-width="7" opacity=".55" fill="none"/>
+<path d="M705 565C740 602 810 630 890 560C930 500 970 490 1075 555" class="ink"/>
+<text x="985" y="505" class="s">Potentiation</text>
+<text x="730" y="625" class="s">Depression</text>
+<text x="890" y="668" text-anchor="middle" class="s">Δt = tpost − tpre</text>
+</svg>
