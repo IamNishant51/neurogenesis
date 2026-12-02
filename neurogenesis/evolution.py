@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import torch
 import yaml
@@ -1116,3 +1116,288 @@ def evaluate_candidate_isolated(
         newline="\n",
     )
     return result
+
+
+class PromotionWorkflowError(RuntimeError):
+    """Raised on invalid promotion, auto-promotion attempt, or rollback violation."""
+
+
+@dataclass(frozen=True)
+class RegressionGateConfig:
+    """Thresholds gating whether an evaluated candidate may be marked 'proposed'."""
+
+    require_isolation_verified: bool = True
+    require_tests_passed: bool = True
+    require_provenance_captured: bool = True
+    require_beat_random_floor: bool = True
+    min_completion_delta_vs_incumbent: float = 0.0
+    min_return_delta_vs_incumbent: float = -0.05
+    min_heldout_unseen_completion_delta: float = -0.05
+    max_wall_clock_ratio: float = 3.0
+    max_parameter_ratio: float = 8.0
+
+
+@dataclass(frozen=True)
+class GateCheckResult:
+    """Outcome of regression and baseline gates (can only emit 'proposed' or 'rejected')."""
+
+    candidate_id: str
+    passed: bool
+    outcome_status: Literal["proposed", "rejected"]
+    checks: dict[str, bool]
+    failure_reasons: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize gate outcome to plain mapping."""
+        return {
+            "candidate_id": self.candidate_id,
+            "passed": self.passed,
+            "outcome_status": self.outcome_status,
+            "checks": dict(self.checks),
+            "failure_reasons": list(self.failure_reasons),
+        }
+
+
+def evaluate_regression_gates(
+    evaluation: CandidateEvaluationResult,
+    gates: RegressionGateConfig | None = None,
+) -> GateCheckResult:
+    """Check tests, isolation, provenance, baselines, and regressions for a candidate."""
+    cfg = gates or RegressionGateConfig()
+    provenance_ok = (
+        len(evaluation.candidate_config_hash) == 64
+        and len(evaluation.parent_incumbent_hash) == 64
+        and Path(evaluation.manifest_path).is_file()
+        and Path(evaluation.evaluation_path).is_file()
+    )
+    inc_wc = max(evaluation.incumbent_wall_clock_sec, 0.05)
+    inc_params = max(1, evaluation.incumbent_parameter_count)
+    unseen_delta = (
+        evaluation.heldout_unseen_completion - evaluation.incumbent_heldout_unseen_completion
+    )
+
+    checks = {
+        "isolation_verified": (not cfg.require_isolation_verified) or evaluation.isolation_verified,
+        "tests_passed": (not cfg.require_tests_passed) or evaluation.tests_passed,
+        "provenance_captured": (not cfg.require_provenance_captured) or provenance_ok,
+        "beats_random_floor": (not cfg.require_beat_random_floor)
+        or (evaluation.delta_completion_vs_random > 0.0),
+        "completion_non_regression": evaluation.delta_completion_vs_incumbent
+        >= cfg.min_completion_delta_vs_incumbent,
+        "return_non_regression": evaluation.delta_return_vs_incumbent
+        >= cfg.min_return_delta_vs_incumbent,
+        "heldout_unseen_non_regression": unseen_delta >= cfg.min_heldout_unseen_completion_delta,
+        "wall_clock_budget": (evaluation.wall_clock_sec / inc_wc) <= cfg.max_wall_clock_ratio,
+        "parameter_budget": (evaluation.parameter_count / inc_params) <= cfg.max_parameter_ratio,
+    }
+    failures = tuple(name for name, ok in checks.items() if not ok)
+    passed = not failures
+    return GateCheckResult(
+        candidate_id=evaluation.candidate_id,
+        passed=passed,
+        outcome_status="proposed" if passed else "rejected",
+        checks=checks,
+        failure_reasons=failures,
+    )
+
+
+def initialize_promotion_ledger(
+    ledger_path: str | Path,
+    *,
+    incumbent_id: str,
+    incumbent_config: LearnerConfig,
+) -> dict[str, Any]:
+    """Create or load the immutable-by-candidate promotion/rejection/rollback ledger."""
+    path = Path(ledger_path)
+    if path.is_file():
+        return dict(yaml.safe_load(path.read_text(encoding="utf-8")))
+    ledger: dict[str, Any] = {
+        "schema_version": 1,
+        "active_incumbent_id": incumbent_id,
+        "active_incumbent_hash": _incumbent_config_hash(incumbent_config),
+        "records": [],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(ledger, sort_keys=False), encoding="utf-8", newline="\n")
+    return ledger
+
+
+def _save_ledger(path: Path, ledger: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(ledger, sort_keys=False), encoding="utf-8", newline="\n")
+
+
+def record_candidate_evaluation(
+    ledger_path: str | Path,
+    *,
+    evaluation: CandidateEvaluationResult,
+    gate_result: GateCheckResult,
+) -> dict[str, Any]:
+    """Record a candidate as 'proposed' or 'rejected'; NEVER modifies active incumbent."""
+    path = Path(ledger_path)
+    if not path.is_file():
+        raise PromotionWorkflowError(f"Promotion ledger does not exist: {path}")
+    ledger: dict[str, Any] = dict(yaml.safe_load(path.read_text(encoding="utf-8")))
+    if evaluation.parent_incumbent_hash != ledger["active_incumbent_hash"]:
+        raise PromotionWorkflowError(
+            "Candidate parent_incumbent_hash does not match active incumbent."
+        )
+    status = gate_result.outcome_status
+    if status == "proposed" and not gate_result.passed:
+        raise PromotionWorkflowError("Failed gate cannot be recorded as 'proposed'.")
+    event = {
+        "timestamp_utc": datetime.now(UTC).isoformat(),
+        "candidate_id": evaluation.candidate_id,
+        "candidate_config_hash": evaluation.candidate_config_hash,
+        "parent_incumbent_id": ledger["active_incumbent_id"],
+        "parent_incumbent_hash": evaluation.parent_incumbent_hash,
+        "status": status,
+        "manifest_path": evaluation.manifest_path,
+        "evaluation_path": evaluation.evaluation_path,
+        "delta_return_vs_incumbent": evaluation.delta_return_vs_incumbent,
+        "delta_completion_vs_incumbent": evaluation.delta_completion_vs_incumbent,
+        "gate_checks": dict(gate_result.checks),
+        "failure_reasons": list(gate_result.failure_reasons),
+    }
+    ledger["records"].append(event)
+    _save_ledger(path, ledger)
+    return event
+
+
+def _validate_human_actor(actor_id: str) -> str:
+    cleaned = actor_id.strip()
+    if not cleaned:
+        raise PromotionWorkflowError("Human owner/reviewer identifier must be non-empty.")
+    lowered = cleaned.lower()
+    if any(
+        lowered.startswith(prefix)
+        for prefix in ("auto", "system", "agent", "bot", "controller", "worker")
+    ):
+        raise PromotionWorkflowError(
+            f"Automated actor {actor_id!r} cannot approve or rollback promotion."
+        )
+    return cleaned
+
+
+def _latest_candidate_record(ledger: dict[str, Any], candidate_id: str) -> dict[str, Any] | None:
+    for rec in reversed(ledger.get("records", [])):
+        if rec.get("candidate_id") == candidate_id:
+            return dict(rec)
+    return None
+
+
+def approve_candidate_promotion(
+    ledger_path: str | Path,
+    *,
+    candidate_id: str,
+    owner_id: str,
+    approval_phrase: str,
+    approval_note: str,
+) -> dict[str, Any]:
+    """Promote a 'proposed' candidate ONLY with explicit human owner approval."""
+    human = _validate_human_actor(owner_id)
+    if approval_phrase != "APPROVE_PROMOTION":
+        raise PromotionWorkflowError("Explicit approval_phrase='APPROVE_PROMOTION' is required.")
+    if not approval_note.strip():
+        raise PromotionWorkflowError("approval_note must be non-empty.")
+
+    path = Path(ledger_path)
+    ledger: dict[str, Any] = dict(yaml.safe_load(path.read_text(encoding="utf-8")))
+    latest = _latest_candidate_record(ledger, candidate_id)
+    if latest is None:
+        raise PromotionWorkflowError(f"Unknown candidate_id {candidate_id!r} in promotion ledger.")
+    if latest.get("status") != "proposed":
+        raise PromotionWorkflowError(
+            f"Candidate {candidate_id!r} has status={latest.get('status')!r}; "
+            "only 'proposed' candidates can be promoted."
+        )
+
+    prev_id = str(ledger["active_incumbent_id"])
+    prev_hash = str(ledger["active_incumbent_hash"])
+    new_hash = str(latest["candidate_config_hash"])
+    event = {
+        "timestamp_utc": datetime.now(UTC).isoformat(),
+        "candidate_id": candidate_id,
+        "candidate_config_hash": new_hash,
+        "previous_incumbent_id": prev_id,
+        "previous_incumbent_hash": prev_hash,
+        "status": "promoted",
+        "owner_id": human,
+        "approval_note": approval_note.strip(),
+        "manifest_path": latest["manifest_path"],
+        "evaluation_path": latest["evaluation_path"],
+    }
+    ledger["active_incumbent_id"] = candidate_id
+    ledger["active_incumbent_hash"] = new_hash
+    ledger["records"].append(event)
+    _save_ledger(path, ledger)
+    return event
+
+
+def reject_candidate(
+    ledger_path: str | Path,
+    *,
+    candidate_id: str,
+    reviewer_id: str,
+    reason: str,
+) -> dict[str, Any]:
+    """Manually reject a candidate without modifying the active incumbent."""
+    human = _validate_human_actor(reviewer_id)
+    if not reason.strip():
+        raise PromotionWorkflowError("Rejection reason must be non-empty.")
+    path = Path(ledger_path)
+    ledger: dict[str, Any] = dict(yaml.safe_load(path.read_text(encoding="utf-8")))
+    latest = _latest_candidate_record(ledger, candidate_id)
+    if latest is None:
+        raise PromotionWorkflowError(f"Unknown candidate_id {candidate_id!r} in promotion ledger.")
+    event = {
+        "timestamp_utc": datetime.now(UTC).isoformat(),
+        "candidate_id": candidate_id,
+        "candidate_config_hash": latest["candidate_config_hash"],
+        "parent_incumbent_id": ledger["active_incumbent_id"],
+        "parent_incumbent_hash": ledger["active_incumbent_hash"],
+        "status": "rejected",
+        "reviewer_id": human,
+        "reason": reason.strip(),
+    }
+    ledger["records"].append(event)
+    _save_ledger(path, ledger)
+    return event
+
+
+def rollback_incumbent(
+    ledger_path: str | Path,
+    *,
+    owner_id: str,
+    reason: str,
+) -> dict[str, Any]:
+    """Roll back active incumbent to previous incumbent with an append-only audit entry."""
+    human = _validate_human_actor(owner_id)
+    if not reason.strip():
+        raise PromotionWorkflowError("Rollback reason must be non-empty.")
+    path = Path(ledger_path)
+    ledger: dict[str, Any] = dict(yaml.safe_load(path.read_text(encoding="utf-8")))
+    promoted = [r for r in ledger.get("records", []) if r.get("status") == "promoted"]
+    if not promoted:
+        raise PromotionWorkflowError("No promoted incumbent record exists to roll back.")
+    last_promo = promoted[-1]
+    if ledger["active_incumbent_hash"] != last_promo["candidate_config_hash"]:
+        raise PromotionWorkflowError("Active incumbent is not the latest promoted candidate.")
+
+    restored_id = str(last_promo["previous_incumbent_id"])
+    restored_hash = str(last_promo["previous_incumbent_hash"])
+    event = {
+        "timestamp_utc": datetime.now(UTC).isoformat(),
+        "status": "rolled_back",
+        "owner_id": human,
+        "reason": reason.strip(),
+        "reverted_candidate_id": ledger["active_incumbent_id"],
+        "reverted_candidate_hash": ledger["active_incumbent_hash"],
+        "restored_incumbent_id": restored_id,
+        "restored_incumbent_hash": restored_hash,
+    }
+    ledger["active_incumbent_id"] = restored_id
+    ledger["active_incumbent_hash"] = restored_hash
+    ledger["records"].append(event)
+    _save_ledger(path, ledger)
+    return event
