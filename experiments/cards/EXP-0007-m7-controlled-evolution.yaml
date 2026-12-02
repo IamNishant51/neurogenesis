@@ -1,0 +1,77 @@
+id: EXP-0007
+status: complete
+question: >
+  Does the M7 controlled evolution pipeline execute bounded configuration
+  candidates inside credential-free, network-disabled isolated subprocesses,
+  recompute held-out metrics independently from candidate checkpoints against a
+  frozen incumbent and random floor, reject regressive/weak candidates, and
+  record passing candidates strictly as "proposed" without autonomous promotion
+  or code self-modification?
+hypothesis: >
+  1. Carrying forward EXP-0004 and EXP-0005 (where R-STDP remained weak on
+     sparse-reward 5x5 GridWorld tasks while linear_rate with reservoir replay
+     performed above random), a candidate switching the frozen linear_rate
+     incumbent to snn_rstdp will fail the M7 baseline/regression gates and be
+     recorded as "rejected".
+  2. A bounded candidate mutating learning_rate (0.05 -> 0.15), epsilon
+     (0.25 -> 0.05), and replay_steps (0 -> 2) with reservoir+task_balanced
+     memory will pass schema, isolation, baseline comparison, and regression
+     gates, reaching status="proposed" while keeping the active incumbent
+     frozen and unpromoted pending explicit human owner approval.
+  3. Repeated evaluation runs under identical seed=101 will reproduce bitwise
+     identical candidate config hashes, transition digests, and held-out
+     metrics.
+mechanism_under_test:
+  - CandidateMutationSpec and CandidateManifest schema validation (T070)
+  - Isolated credential-stripped network-disabled worker + independent evaluator (T071)
+  - RegressionGateConfig and manual-approval-only PromotionLedger (T072)
+independent_variables:
+  - condition:
+      - frozen_incumbent: linear_rate (learning_rate=0.05, epsilon=0.25, replay_steps=0)
+      - cand_rejected_rstdp: candidate mutating learner.kind=snn_rstdp, eligibility_lr=0.05, tau_e_ms=100.0
+      - cand_proposed_rate_replay: candidate mutating learning_rate=0.15, epsilon=0.05, replay_steps=2
+  - seeds: [101, 102, 103]
+controlled_variables:
+  - train_tasks: default_continual_tasks (3 5x5 GridWorld tasks, split=train inside worker)
+  - test_tasks_continual: default_continual_tasks (split=test in independent evaluator)
+  - heldout_unseen_tasks: generate_heldout_eval_tasks(3, base_seed=9000, split=test)
+  - episodes_per_phase: 20
+  - eval_episodes: 3
+  - memory_capacity: 192
+  - eviction_policy: "reservoir"
+  - replay_policy: "task_balanced"
+  - resource_limits: max_wall_clock_sec=60.0, max_memory_mb=1024, max_total_env_steps=50000, network_allowed=false
+training_environment: "Isolated subprocess worker on split=train only; held-out tasks and promotion ledger withheld"
+validation_environment: "Schema bounds and checksum verification before/after isolated worker execution"
+test_environment: "Independent evaluator process running inference-only checkpoints on split=test and base_seed=9000 heldout tasks"
+baselines:
+  - random_policy_floor
+  - frozen_incumbent
+primary_metrics:
+  - average_final_return
+  - average_final_completion
+  - delta_return_vs_incumbent
+  - delta_completion_vs_incumbent
+  - gate_outcome_status
+secondary_metrics:
+  - mean_forgetting
+  - heldout_unseen_completion
+  - wall_clock_sec
+  - total_env_steps
+  - parameter_count
+  - active_incumbent_unchanged
+compute_budget: "CPU-only, 3 seeds x (1 incumbent + 2 candidates) isolated worker runs x 20 episodes/phase + repeatability duplicate on seed=101"
+seeds: [101, 102, 103]
+run_count: 12
+exclusion_rules:
+  - Report any worker timeout, checksum failure, or regression failure verbatim without deleting records.
+analysis_plan: >
+  Report per-seed and aggregate metrics vs frozen incumbent and random floor,
+  gate pass/fail breakdown for both candidates, active_incumbent_id/hash
+  before and after evaluation (must remain frozen), and deterministic
+  seed=101 repeatability verification (run-a vs run-b).
+expected_failure_modes:
+  - "cand_rejected_rstdp is expected to fail completion/random-floor gates."
+  - "Neither candidate is expected to solve completely unseen random-goal heldout_unseen_tasks zero-shot (consistent with EXP-0005 observation aliasing)."
+source_ids: []
+owner_approval: approved

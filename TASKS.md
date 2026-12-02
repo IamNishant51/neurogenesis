@@ -58,9 +58,9 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 ## M7 — Controlled architecture evolution (optional)
 
-- [ ] T070 Define the allowed candidate mutation schema.
-- [ ] T071 Implement isolated candidate execution and independent evaluation.
-- [ ] T072 Add regression gates and manual promotion workflow.
+- [x] T070 Define the allowed candidate mutation schema. (`neurogenesis/evolution.py`, `tests/unit/test_candidate_schema.py`)
+- [x] T071 Implement isolated candidate execution and independent evaluation. (`neurogenesis/evolution.py`, `neurogenesis/evolution_worker.py`, `tests/integration/test_isolated_candidate_eval.py`)
+- [x] T072 Add regression gates and manual promotion workflow. (`neurogenesis/evolution.py`, `experiments/cards/EXP-0007-m7-controlled-evolution.yaml`, `experiments/run_exp0007.py`, `experiments/reports/EXP-0007-m7-controlled-evolution.md`, `tests/integration/test_regression_and_promotion.py`, `tests/smoke/test_exp0007_m7_smoke.py`)
 
 ## Task rules
 
