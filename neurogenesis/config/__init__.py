@@ -19,6 +19,8 @@ from neurogenesis.config.schema import (
     ReplayPolicy,
     SNNConfig,
     SplitName,
+    TaskContextConfig,
+    TaskContextMode,
 )
 
 __all__ = [
@@ -39,5 +41,7 @@ __all__ = [
     "ReplayPolicy",
     "SNNConfig",
     "SplitName",
+    "TaskContextConfig",
+    "TaskContextMode",
     "load_config",
 ]

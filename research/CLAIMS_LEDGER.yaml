@@ -52,3 +52,13 @@ claims:
     status: OBSERVED
     sources: [braintrace-docs]
     implementation_effect: Evaluate compatibility and reproducibility before dependency admission.
+  - id: C-011
+    statement: In Task-IL sequential 5x5 GridWorld (EXP-0008, 5 seeds), explicit onehot_input task context eliminated the EXP-0004 replay collapse on tabular_q (return -0.4392 -> +0.8403, completion 0.320 -> 1.000, forgetting 0.8120 -> 0.0000).
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Keep context-free vs Task-IL comparisons separate; attribute tabular replay collapse in EXP-0004 to goal aliasing.
+  - id: C-012
+    statement: Under EXP-0008 matched Task-IL 35-episode budgets, neither onehot_input nor per-task readout heads (task_head) with reservoir+task_balanced replay enabled snn_surrogate (0.360 / 0.453 completion) or linear_rate (0.453 completion) to reach high multi-task retention; replay worsened forgetting on isolated linear_rate_task_head (0.0000 -> 0.6284) and snn_surrogate_task_head (0.3428 -> 0.4664).
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Record Hypothesis H3b as falsified on 35-episode CPU continual GridWorld without post-hoc tuning; investigate replay target staleness and shared-trunk gradient interference before claiming SNN replay benefit.

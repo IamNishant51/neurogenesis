@@ -13,7 +13,12 @@ from typing import Any
 
 import yaml
 
-from neurogenesis.config.schema import EnvironmentConfig, ExperimentConfig, SplitName
+from neurogenesis.config.schema import (
+    EnvironmentConfig,
+    ExperimentConfig,
+    SplitName,
+    TaskContextConfig,
+)
 from neurogenesis.environments.gridworld import GridWorld
 from neurogenesis.experiments.diagnostics import SNNDiagnosticsRecorder
 from neurogenesis.experiments.manifest import (
@@ -22,7 +27,12 @@ from neurogenesis.experiments.manifest import (
     file_sha256,
 )
 from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
-from neurogenesis.learners.baselines import Policy, build_learner
+from neurogenesis.learners.baselines import (
+    LinearRateLearner,
+    Policy,
+    augment_observation_with_task,
+    build_learner,
+)
 from neurogenesis.learners.prediction import NextStatePredictor, Transition
 from neurogenesis.learners.snn import SNNQLearner
 from neurogenesis.memory import (
@@ -63,21 +73,40 @@ class RunSummary:
     meta_change_count: int = 0
 
 
-def _apply_replay_transition(learner: Policy, record: MemoryRecord) -> float:
+def _apply_replay_transition(
+    learner: Policy,
+    record: MemoryRecord,
+    *,
+    context: TaskContextConfig | None = None,
+    task_index: int | None = None,
+) -> float:
     """Apply a single replay update without perturbing online episode state."""
+    obs = augment_observation_with_task(record.observation, context, task_index)
+    next_obs = augment_observation_with_task(record.next_observation, context, task_index)
+    head_index = task_index if (context is not None and context.mode == "task_head") else None
     if isinstance(learner, SNNQLearner):
         return learner.observe_replay(
-            record.observation,
+            obs,
             record.action,
             record.reward,
-            record.next_observation,
+            next_obs,
             record.terminated,
+            task_index=head_index,
+        )
+    if isinstance(learner, LinearRateLearner):
+        return learner.observe(
+            obs,
+            record.action,
+            record.reward,
+            next_obs,
+            record.terminated,
+            task_index=head_index,
         )
     return learner.observe(
-        record.observation,
+        obs,
         record.action,
         record.reward,
-        record.next_observation,
+        next_obs,
         record.terminated,
     )
 

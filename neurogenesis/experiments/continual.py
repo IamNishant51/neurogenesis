@@ -12,12 +12,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from neurogenesis.config.schema import EnvironmentConfig, LearnerConfig
+from neurogenesis.config.schema import EnvironmentConfig, LearnerConfig, TaskContextConfig
 from neurogenesis.environments.gridworld import GridWorld
 from neurogenesis.experiments.manifest import build_run_manifest
 from neurogenesis.experiments.runner import _apply_replay_transition, _write_checksums
 from neurogenesis.experiments.seeds import derive_seed, set_global_seeds
-from neurogenesis.learners.baselines import Policy, build_learner
+from neurogenesis.learners.baselines import (
+    LinearRateLearner,
+    Policy,
+    augment_observation_with_task,
+    build_learner,
+    count_learner_parameters,
+)
+from neurogenesis.learners.snn import SNNQLearner
 from neurogenesis.memory import (
     SUPPORTED_ENV_VERSION,
     EpisodicMemory,
@@ -61,6 +68,20 @@ class ContinualRunSummary:
     transition_digest: str
     meta_change_count: int = 0
     meta_change_log: tuple[dict[str, Any], ...] = ()
+    parameter_count: int = 0
+
+
+def _set_learner_task_context(
+    learner: Policy,
+    context: TaskContextConfig | None,
+    task_index: int | None,
+) -> None:
+    if context is None or context.mode != "task_head":
+        return
+    if task_index is None:
+        raise ValueError("task_index is required when TaskContextConfig.mode == 'task_head'.")
+    if isinstance(learner, (LinearRateLearner, SNNQLearner)):
+        learner.set_task_context(task_index)
 
 
 def default_continual_tasks() -> tuple[TaskSpec, ...]:
@@ -153,8 +174,11 @@ def _evaluate_task(
     *,
     base_seed: int,
     eval_episodes: int,
+    context: TaskContextConfig | None = None,
+    task_index: int | None = None,
 ) -> tuple[float, float]:
     """Evaluate a policy on held-out split='test' without updates, memory writes, or RNG drift."""
+    _set_learner_task_context(learner, context, task_index)
     env = GridWorld(
         task.environment,
         split="test",
@@ -174,7 +198,7 @@ def _evaluate_task(
             ep_return = 0.0
             reached_goal = False
             while True:
-                action = learner.act(obs)
+                action = learner.act(augment_observation_with_task(obs, context, task_index))
                 step = env.step(action)
                 ep_return += step.reward
                 obs = step.observation
@@ -206,8 +230,15 @@ def _train_phase(
     episode_offset: int = 0,
     meta_controller: MetaController | None = None,
     transition_hasher: Any | None = None,
+    context: TaskContextConfig | None = None,
+    task_index_by_id: dict[str, int] | None = None,
 ) -> tuple[int, int]:
     """Train `learner` on `split='train'` for one task phase and optionally replay."""
+    use_context = context is not None and context.mode != "none"
+    active_task_index = (
+        task_index_by_id[task.task_id] if use_context and task_index_by_id is not None else None
+    )
+    _set_learner_task_context(learner, context, active_task_index)
     env = GridWorld(
         task.environment,
         split="train",
@@ -221,10 +252,14 @@ def _train_phase(
         ep_step = 0
         ep_return = 0.0
         while True:
-            action = learner.act(obs)
+            learner_obs = augment_observation_with_task(obs, context, active_task_index)
+            action = learner.act(learner_obs)
             step = env.step(action)
             ep_return += step.reward
-            learner.observe(obs, action, step.reward, step.observation, step.terminated)
+            learner_next_obs = augment_observation_with_task(
+                step.observation, context, active_task_index
+            )
+            learner.observe(learner_obs, action, step.reward, learner_next_obs, step.terminated)
             if memory is not None:
                 memory.append(
                     MemoryRecord(
@@ -248,7 +283,17 @@ def _train_phase(
                 )
                 if replay_sampler is not None and active_replay > 0:
                     for rec in replay_sampler.sample(memory, active_replay):
-                        _apply_replay_transition(learner, rec)
+                        rec_task_index = (
+                            task_index_by_id[rec.task_id]
+                            if use_context and task_index_by_id is not None
+                            else None
+                        )
+                        _apply_replay_transition(
+                            learner,
+                            rec,
+                            context=context,
+                            task_index=rec_task_index,
+                        )
                         replay_executed += 1
             if transition_hasher is not None:
                 payload = json.dumps(
@@ -308,6 +353,21 @@ def run_continual_sequence(
         raise ValueError("All tasks in a continual sequence must share observation/action sizes.")
     obs_dim = next(iter(obs_dims))
     action_count = next(iter(act_counts))
+    context_cfg = learner_config.context
+    use_context = context_cfg is not None and context_cfg.mode != "none"
+    task_index_by_id = {t.task_id: idx for idx, t in enumerate(task_seq)}
+    if len(task_index_by_id) != len(task_seq):
+        raise ValueError("Continual sequence task_ids must be unique.")
+    if context_cfg is not None and use_context and len(task_seq) > context_cfg.num_tasks:
+        raise ValueError(
+            f"Sequence has {len(task_seq)} tasks, exceeding "
+            f"context.num_tasks={context_cfg.num_tasks}."
+        )
+    effective_obs_dim = (
+        obs_dim + context_cfg.num_tasks
+        if context_cfg is not None and context_cfg.mode == "onehot_input"
+        else obs_dim
+    )
 
     resolved_run_id = run_id or datetime.now(UTC).strftime("continual-%Y%m%dT%H%M%SZ")
     artifact_dir = Path(output_dir) / experiment_id / resolved_run_id
@@ -324,7 +384,7 @@ def run_continual_sequence(
 
     learner = build_learner(
         learner_config,
-        observation_dim=obs_dim,
+        observation_dim=effective_obs_dim,
         action_count=action_count,
         seed=learner_seed,
     )
@@ -362,7 +422,14 @@ def run_continual_sequence(
 
     # Phase 0: untrained baseline across all tasks on held-out split='test'
     p0_eval = [
-        _evaluate_task(learner, task, base_seed=seed, eval_episodes=eval_episodes)
+        _evaluate_task(
+            learner,
+            task,
+            base_seed=seed,
+            eval_episodes=eval_episodes,
+            context=context_cfg,
+            task_index=task_index_by_id[task.task_id] if use_context else None,
+        )
         for task in task_seq
     ]
     return_matrix.append([r for r, _ in p0_eval])
@@ -381,11 +448,20 @@ def run_continual_sequence(
             episode_offset=phase_idx * episodes_per_phase,
             meta_controller=meta_controller,
             transition_hasher=transition_hasher,
+            context=context_cfg,
+            task_index_by_id=task_index_by_id,
         )
         total_env_steps += phase_env_steps
         total_replay_steps += phase_replay
         phase_eval = [
-            _evaluate_task(learner, eval_task, base_seed=seed, eval_episodes=eval_episodes)
+            _evaluate_task(
+                learner,
+                eval_task,
+                base_seed=seed,
+                eval_episodes=eval_episodes,
+                context=context_cfg,
+                task_index=task_index_by_id[eval_task.task_id] if use_context else None,
+            )
             for eval_task in task_seq
         ]
         return_matrix.append([r for r, _ in phase_eval])
@@ -399,7 +475,7 @@ def run_continual_sequence(
         set_global_seeds(seed, "train")
         scratch_learner = build_learner(
             learner_config,
-            observation_dim=obs_dim,
+            observation_dim=effective_obs_dim,
             action_count=action_count,
             seed=learner_seed,
         )
@@ -441,9 +517,16 @@ def run_continual_sequence(
             replay_steps_per_step=replay_steps_cfg,
             step_offset=0,
             meta_controller=scratch_meta,
+            context=context_cfg,
+            task_index_by_id=task_index_by_id,
         )
         scratch_ret, _ = _evaluate_task(
-            scratch_learner, task, base_seed=seed, eval_episodes=eval_episodes
+            scratch_learner,
+            task,
+            base_seed=seed,
+            eval_episodes=eval_episodes,
+            context=context_cfg,
+            task_index=task_index_by_id[task.task_id] if use_context else None,
         )
         scratch_returns.append(scratch_ret)
 
@@ -462,12 +545,15 @@ def run_continual_sequence(
         if meta_controller is not None
         else {"enabled": False, "total_changes": 0, "rollbacks": 0, "change_log": []}
     )
+    parameter_count = count_learner_parameters(learner)
     transition_digest = transition_hasher.hexdigest()
     metrics_payload: dict[str, Any] = {
         "experiment_id": experiment_id,
         "run_id": resolved_run_id,
         "seed": seed,
         "learner": learner_config.kind,
+        "context_mode": context_cfg.mode if context_cfg is not None else "none",
+        "parameter_count": parameter_count,
         "episodes_per_phase": episodes_per_phase,
         "eval_episodes": eval_episodes,
         "tasks": [t.task_id for t in task_seq],
@@ -539,4 +625,5 @@ def run_continual_sequence(
         transition_digest=transition_digest,
         meta_change_count=int(meta_summary["total_changes"]),
         meta_change_log=tuple(meta_summary["change_log"]),
+        parameter_count=parameter_count,
     )
