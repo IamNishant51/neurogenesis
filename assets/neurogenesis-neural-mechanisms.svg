@@ -27,6 +27,8 @@
     .bouton{fill:#f6c453;stroke:#263a4e;stroke-width:1.1}
     .ves{fill:#fff3d6;stroke:#263a4e;stroke-width:1.2}
     .rec{fill:none;stroke:#0e7c86;stroke-width:3;stroke-linecap:round}
+    .halo{paint-order:stroke;stroke:#fffefa;stroke-width:6px;stroke-linejoin:round}
+    .pill{fill:#fffefa;fill-opacity:.92;stroke:#263a4e;stroke-width:1.6}
   </style>
 </defs>
 <rect width="1800" height="1120" fill="#f8f2e4"/>
@@ -263,18 +265,21 @@
 <g fill="#f3e8d2" stroke="#263a4e" stroke-width="2"><rect x="500" y="384" width="42" height="28" rx="13" transform="rotate(-3 521 398)"/><rect x="552" y="384" width="42" height="28" rx="13"/><rect x="604" y="384" width="42" height="28" rx="13"/><rect x="656" y="384" width="42" height="28" rx="13"/></g>
 <path d="M698 398 C735 390 750 360 775 338 M698 398 C738 405 758 428 782 452 M698 398 H790" class="ink" stroke-width="3.4"/>
 <circle cx="778" cy="336" r="7" class="bouton"/><circle cx="785" cy="454" r="7" class="bouton"/><circle cx="793" cy="398" r="7" class="bouton"/>
-<text x="150" y="300" text-anchor="start" class="l">dendritic inputs</text><text x="150" y="326" text-anchor="start" class="s">many weak currents I(t)</text>
-<text x="365" y="492" text-anchor="middle" class="s">soma: integration</text>
-<text x="585" y="356" text-anchor="start" class="l">axon</text><text x="585" y="446" text-anchor="start" class="s">spike output</text>
+<rect x="72" y="246" width="250" height="62" rx="14" class="pill"/><text x="197" y="272" text-anchor="middle" class="l">dendritic inputs</text><text x="197" y="296" text-anchor="middle" class="s">many weak currents I(t)</text>
+<path d="M322 308 C300 340 285 360 282 386" class="fine"/>
+<rect x="286" y="478" width="178" height="34" rx="12" class="pill"/><text x="375" y="501" text-anchor="middle" class="s">soma: integration</text>
+<rect x="500" y="440" width="150" height="34" rx="12" class="pill"/><text x="575" y="463" text-anchor="middle" class="s">axon → spike output</text>
 <!-- RC inset -->
-<g><rect x="606" y="214" width="232" height="142" rx="14" fill="#f8f2e4" stroke="#263a4e" stroke-width="2"/>
-<text x="722" y="240" text-anchor="middle" class="l">RC equivalent</text>
-<path d="M646 316 H676 M646 316 V286 M676 316 V286 M676 286 H716 M646 286 H716" class="fine"/>
-<path d="M716 286 H748 M748 286 l8 -12 l12 24 l12 -24 l12 24 l8 -12 M716 316 H800 M800 316 V286 M800 286 H800" class="fine"/>
-<path d="M716 272 V300 M728 272 V300" stroke="#263a4e" stroke-width="3"/>
-<path d="M640 316 H806 M723 316 V334 M706 334 H740 M714 342 H732" class="fine"/>
-<text x="722" y="266" text-anchor="middle" class="math2">C_m</text><text x="772" y="266" text-anchor="middle" class="s">R_m leak</text><text x="722" y="352" text-anchor="middle" class="math2">τ_m = R_m C_m</text>
-<path d="M646 286 C630 280 626 264 640 252" stroke="#d95d4e" stroke-width="3" fill="none" marker-end="url(#arrow)"/><text x="612" y="250" class="math2">I(t)</text></g>
+<g><rect x="592" y="206" width="258" height="164" rx="14" fill="#f8f2e4" stroke="#263a4e" stroke-width="2"/>
+<text x="721" y="234" text-anchor="middle" class="l">RC equivalent</text>
+<path d="M626 318 H816 M626 318 V292 M816 318 V292 M626 292 H668 M724 292 H816" class="fine"/>
+<path d="M684 278 V306 M696 278 V306" stroke="#263a4e" stroke-width="3"/>
+<path d="M668 292 H684 M696 292 H724" class="fine"/>
+<path d="M742 292 l8 -12 l12 24 l12 -24 l12 24 l8 -12" class="fine"/>
+<path d="M721 318 V336 M704 336 H738 M713 344 H729" class="fine"/>
+<text x="690" y="266" text-anchor="middle" class="math2">C_m</text><text x="772" y="266" text-anchor="middle" class="s">R_m leak</text>
+<path d="M626 292 C640 276 652 268 666 262" stroke="#d95d4e" stroke-width="3" fill="none" marker-end="url(#arrow)"/><text x="626" y="258" class="math2">I(t)</text>
+<text x="721" y="362" text-anchor="middle" class="math2">τ_m = R_m C_m</text></g>
 <rect x="76" y="548" width="758" height="96" rx="16" fill="#263a4e"/>
 <text x="455" y="590" text-anchor="middle" font-family="Georgia,serif" font-style="italic" font-size="27" fill="#ffffff">τ_m dV/dt = −(V − V_rest) + R_m I(t)</text>
 <text x="455" y="624" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" fill="#dff6f2">if V ≥ θ → emit spike, then V ← V_reset</text>
@@ -291,7 +296,7 @@
 <path d="M1010 500 H1690" stroke="#0e7c86" stroke-width="2" stroke-dasharray="3 6" opacity=".7"/>
 <path d="M1015 500 C1060 500 1075 462 1095 500 C1125 500 1135 438 1155 500 L1178 500 L1192 214 L1206 532 C1230 520 1245 500 1275 500 C1305 500 1315 420 1335 500 L1365 500 L1378 246 L1391 532 C1418 518 1432 500 1462 500 C1492 500 1502 455 1522 500 L1548 500 L1560 292 L1573 532 C1600 518 1615 500 1645 500 L1680 500" class="ink" stroke-width="3.4" filter="url(#glow)"/>
 <text x="1698" y="306" text-anchor="start" class="math2">θ</text><text x="1698" y="506" text-anchor="start" class="s">V_rest</text>
-<text x="1213" y="238" text-anchor="middle" class="l">spike</text><text x="1213" y="586" text-anchor="middle" class="xs">reset + refractory</text>
+<path d="M1210 224 L1252 246" class="fine"/><text x="1258" y="252" class="l halo">spike</text><text x="1213" y="586" text-anchor="middle" class="xs">reset + refractory</text>
 <text x="1350" y="606" text-anchor="middle" class="s">time →</text><text x="970" y="405" text-anchor="middle" class="math2">V</text>
 <g stroke="#263a4e" stroke-width="3"><path d="M1095 626 v18"/><path d="M1192 626 v18"/><path d="M1378 626 v18"/><path d="M1560 626 v18"/></g>
 <text x="1350" y="656" text-anchor="middle" class="s">spike raster: threshold crossings become discrete events</text>
@@ -308,7 +313,7 @@
 <path d="M560 812 C620 772 710 772 760 812 C795 840 795 878 760 902 C710 936 620 936 560 902 C528 878 528 840 560 812 Z" fill="url(#postGrad)" stroke="#263a4e" stroke-width="3"/>
 <g class="rec"><path d="M600 858 v-24 M600 834 l-12 -16 M600 834 l12 -16"/><path d="M645 858 v-24 M645 834 l-12 -16 M645 834 l12 -16"/><path d="M690 858 v-24 M690 834 l-12 -16 M690 834 l12 -16"/><path d="M735 858 v-24 M735 834 l-12 -16 M735 834 l12 -16"/></g>
 <text x="250" y="958" text-anchor="middle" class="s">presynaptic bouton</text><text x="455" y="958" text-anchor="middle" class="s">cleft</text><text x="660" y="958" text-anchor="middle" class="s">postsynaptic receptors</text>
-<g><rect x="612" y="972" width="240" height="46" rx="12" fill="#f8f2e4" stroke="#263a4e" stroke-width="2"/><path d="M640 1000 h54 M667 1000 v-16 M667 984 l-8 10 M667 984 l8 10" stroke="#0e7c86" stroke-width="3" fill="none"/><text x="706" y="1002" class="s">w ↑ strengthen</text><path d="M640 1012 h54" stroke="#d95d4e" stroke-width="3"/><text x="706" y="1016" class="s">w ↓ weaken</text></g>
+<g><rect x="600" y="964" width="262" height="62" rx="12" fill="#f8f2e4" stroke="#263a4e" stroke-width="2"/><path d="M626 992 v-14 M626 978 l-7 9 M626 978 l7 9" stroke="#0e7c86" stroke-width="3" fill="none"/><text x="646" y="992" class="s">w ↑ strengthen</text><path d="M626 1004 v14 M626 1018 l-7 -9 M626 1018 l7 -9" stroke="#d95d4e" stroke-width="3" fill="none"/><text x="646" y="1018" class="s">w ↓ weaken</text></g>
 <text x="250" y="1000" text-anchor="middle" class="s">vesicles release signal; receptors set the effect</text>
 
 <!-- STDP panel -->
@@ -320,8 +325,8 @@
 <path d="M1354 792 C1420 800 1500 838 1585 862 C1625 872 1660 878 1690 880" class="ink" stroke-width="3.4"/>
 <path d="M1336 968 C1270 960 1190 922 1105 898 C1065 888 1030 882 1010 880" stroke="#d95d4e" stroke-width="7" fill="none" opacity=".35"/>
 <path d="M1336 968 C1270 960 1190 922 1105 898 C1065 888 1030 882 1010 880" class="ink" stroke-width="3.4"/>
-<text x="1518" y="824" text-anchor="middle" class="l">LTP: pre → post</text><text x="1518" y="850" text-anchor="middle" class="s">Δw &gt; 0</text>
-<text x="1172" y="940" text-anchor="middle" class="l">LTD: post → pre</text><text x="1172" y="966" text-anchor="middle" class="s">Δw &lt; 0</text>
+<text x="1590" y="812" text-anchor="middle" class="l halo">LTP: pre → post</text><text x="1590" y="838" text-anchor="middle" class="s halo">Δw &gt; 0</text>
+<text x="1128" y="952" text-anchor="middle" class="l halo">LTD: post → pre</text><text x="1128" y="978" text-anchor="middle" class="s halo">Δw &lt; 0</text>
 <text x="1345" y="1010" text-anchor="middle" class="math2">Δt = t_post − t_pre</text><text x="982" y="792" text-anchor="start" class="math2">Δw</text>
 <g><rect x="1010" y="986" width="680" height="44" rx="12" fill="#263a4e"/><text x="1350" y="1015" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" fill="#ffffff">three-factor: eligibility e(t) × modulatory gate → Δw, bounded by w_min ≤ w ≤ w_max</text></g>
 
