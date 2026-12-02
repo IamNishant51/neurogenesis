@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -211,6 +212,7 @@ class SNNQLearner:
         trainable: bool = True,
         num_heads: int = 1,
         target_sync_steps: int = 0,
+        trunk_lr_scale: float = 1.0,
         seed: int = 0,
     ) -> None:
         if num_heads < 1:
@@ -287,7 +289,14 @@ class SNNQLearner:
 
         if target_sync_steps > 0 and not self.trainable:
             raise ValueError("target_sync_steps > 0 is only supported for trainable surrogate SNN.")
+        if isinstance(trunk_lr_scale, bool) or not isinstance(trunk_lr_scale, (int, float)):
+            raise ValueError("trunk_lr_scale must be a finite float in (0, 1].")
+        if not math.isfinite(trunk_lr_scale) or not (0.0 < trunk_lr_scale <= 1.0):
+            raise ValueError("trunk_lr_scale must be in (0, 1].")
+        if float(trunk_lr_scale) != 1.0 and not self.trainable:
+            raise ValueError("trunk_lr_scale != 1.0 is only supported for trainable surrogate SNN.")
         self.target_sync_steps = target_sync_steps
+        self.trunk_lr_scale = float(trunk_lr_scale)
         self._td_update_count = 0
         self._target_sync_count = 0
 
@@ -314,11 +323,28 @@ class SNNQLearner:
             for param in self._target_network.parameters():
                 param.requires_grad_(False)
             self._target_network.load_state_dict(self.network.state_dict())
-        self._optimizer = (
-            torch.optim.Adam(self.network.parameters(), lr=learning_rate)
-            if self.trainable
-            else None
-        )
+        self._optimizer: torch.optim.Adam | None
+        if not self.trainable:
+            self._optimizer = None
+        elif self.trunk_lr_scale == 1.0:
+            self._optimizer = torch.optim.Adam(self.network.parameters(), lr=learning_rate)
+        else:
+            self._optimizer = torch.optim.Adam(
+                [
+                    {
+                        "params": list(self.network.fc_in.parameters()),
+                        "lr": learning_rate * self.trunk_lr_scale,
+                    },
+                    {
+                        "params": [
+                            *self.network.fc_out.parameters(),
+                            *self.network.extra_heads.parameters(),
+                        ],
+                        "lr": learning_rate,
+                    },
+                ],
+                lr=learning_rate,
+            )
         self._pre_act_state: tuple[Tensor, Tensor] | None = None
         self._post_act_state: tuple[Tensor, Tensor] | None = None
         self._last_forward: SpikingForwardResult | None = None
@@ -672,6 +698,7 @@ class SNNQLearner:
             "trainable": self.trainable,
             "num_heads": self.num_heads,
             "target_sync_steps": self.target_sync_steps,
+            "trunk_lr_scale": self.trunk_lr_scale,
             "td_update_count": self._td_update_count,
             "target_sync_count": self._target_sync_count,
             "snn_config": asdict(self.network.config),
@@ -739,6 +766,7 @@ class SNNQLearner:
             trainable=bool(payload["trainable"]),
             num_heads=int(payload.get("num_heads", 1)),
             target_sync_steps=int(payload.get("target_sync_steps", 0)),
+            trunk_lr_scale=float(payload.get("trunk_lr_scale", 1.0)),
         )
         if payload.get("exploration_state") is not None:
             learner._exploration.load_state_dict(payload["exploration_state"])

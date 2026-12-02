@@ -4,7 +4,7 @@
   "description": "Research-first, brain-inspired continual-learning system exploring predictive learning, plasticity, memory, curiosity and controlled meta-adaptation.",
   "visibility_recommendation": "private",
   "generated_at": "2026-12-02",
-  "document_count": 163,
+  "document_count": 167,
   "files": [
     ".github/workflows/ci.yml",
     ".gitignore",
@@ -73,6 +73,7 @@
     "experiments/reports/EXP-0009-phase2-per-task-replay-curation.md",
     "experiments/reports/EXP-0010-phase2-target-q-stabilization.md",
     "experiments/reports/EXP-0011-phase2-replay-cadence-isolation.md",
+    "experiments/reports/EXP-0012-phase2-snn-trunk-stabilization.md",
     "experiments/run_exp0001.py",
     "experiments/run_exp0002.py",
     "experiments/run_exp0003.py",
@@ -84,6 +85,7 @@
     "experiments/run_exp0009.py",
     "experiments/run_exp0010.py",
     "experiments/run_exp0011.py",
+    "experiments/run_exp0012.py",
     "implementation/ENVIRONMENT_BASELINE.md",
     "implementation/IMPLEMENTATION_PLAN.md",
     "implementation/M0_PLAN.md",
@@ -149,6 +151,7 @@
     "tests/smoke/test_exp0009_card_and_repeatability.py",
     "tests/smoke/test_exp0010_card_and_repeatability.py",
     "tests/smoke/test_exp0011_card_and_repeatability.py",
+    "tests/smoke/test_exp0012_card_and_repeatability.py",
     "tests/unit/test_allen_data_adapter.py",
     "tests/unit/test_candidate_schema.py",
     "tests/unit/test_config_and_manifest.py",
@@ -168,6 +171,7 @@
     "tests/unit/test_target_network.py",
     "tests/unit/test_task_context.py",
     "tests/unit/test_task_generator.py",
+    "tests/unit/test_trunk_lr_scale.py",
     "uv.lock"
   ]
 }

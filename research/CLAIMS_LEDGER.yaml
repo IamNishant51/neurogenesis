@@ -92,3 +92,8 @@ claims:
     status: OBSERVED
     sources: [pytorch-install]
     implementation_effect: Record H3e as rejected for snn_surrogate without post-hoc tuning; focus the next follow-up card on shared fc_in trunk regularization/slow-plasticity alongside sub-1:1 live_td per_task_fifo replay.
+  - id: C-019
+    statement: In Task-IL sequential 5x5 GridWorld (EXP-0012, 5 seeds), scaling shared fc_in Adam LR from step 0 via LearnerConfig.trunk_lr_scale=0.1 (lr_fc_in=0.001, readout heads=0.01, 0 added params) kept tabular_q (1.000 comp, 0.0000 forget) and linear_rate_task_head interval=10 controls passing (0.600 comp, +0.0989 ret, 0.0044 forget), but failed snn_h3f_success_gate: no_memory_trunk0_1 dropped Phase-1 Task A return by +0.5704 (+0.4632 -> -0.1072, triggering Outcome_C_trunk_under_plasticity), while primary per_task_fifo+live_td+interval10+trunk0_1 avoided Phase-1 collapse (+0.7728) and reached +0.1005 return and 0.1176 forgetting but stayed at 0.640 completion (< 0.70 due to 4/5 Task C failures); auxiliary reservoir+live_td+interval10+trunk0_1 reached 0.787 comp / +0.3237 ret / 0.1748 forget (> 0.15 forget).
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Keep MemoryConfig.replay_interval=1 and LearnerConfig.trunk_lr_scale=1.0 as codebase defaults; record H3f as rejected under step-0 slow trunk LR and investigate post-Phase-0 fc_in Fisher/EWC anchoring or consolidation plus reservoir state-coverage interaction on a new preregistered card.

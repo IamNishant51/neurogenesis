@@ -339,6 +339,7 @@ class LearnerConfig:
     meta: MetaControllerConfig | None = None
     context: TaskContextConfig | None = None
     target_sync_steps: int = 0
+    trunk_lr_scale: float = 1.0
 
     def __post_init__(self) -> None:
         if self.kind not in (
@@ -366,6 +367,14 @@ class LearnerConfig:
                 "target_sync_steps > 0 is only supported for TD learners "
                 "('linear_rate', 'snn_surrogate')."
             )
+        if isinstance(self.trunk_lr_scale, bool) or not isinstance(
+            self.trunk_lr_scale, (int, float)
+        ):
+            raise ValueError("trunk_lr_scale must be a finite float in (0, 1].")
+        if not math.isfinite(self.trunk_lr_scale) or not (0.0 < self.trunk_lr_scale <= 1.0):
+            raise ValueError("trunk_lr_scale must be in (0, 1].")
+        if self.trunk_lr_scale != 1.0 and self.kind != "snn_surrogate":
+            raise ValueError("trunk_lr_scale != 1.0 is only supported for 'snn_surrogate'.")
         if (
             self.kind == "snn_fixed"
             and self.plasticity is not None
@@ -442,6 +451,8 @@ class ExperimentConfig:
             data["learner"].pop("context", None)
         if self.learner.target_sync_steps == 0:
             data["learner"].pop("target_sync_steps", None)
+        if self.learner.trunk_lr_scale == 1.0:
+            data["learner"].pop("trunk_lr_scale", None)
         if self.learner.memory is not None and self.learner.memory.replay_interval == 1:
             data["learner"]["memory"].pop("replay_interval", None)
         return data

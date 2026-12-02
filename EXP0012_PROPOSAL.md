@@ -1,6 +1,6 @@
-# NeuroGenesis EXP-0012 Proposal (`PROPOSED — AWAITING OWNER APPROVAL`)
+# NeuroGenesis EXP-0012 Proposal (`APPROVED FOR EXP-0012 IMPLEMENTATION`)
 
-> **Status (`PROPOSED`):** **EXP-0011** is complete (`status: complete`) on `main` (`7277ab6`). This document and [experiments/cards/EXP-0012-phase2-snn-trunk-stabilization.yaml](experiments/cards/EXP-0012-phase2-snn-trunk-stabilization.yaml) (`status: proposed`, `owner_approval: "pending"`) are **planning-only**. No EXP-0012 code, config schema change, or experiment run may start before explicit owner approval. Does not modify M0–M7 scope or touch external Allen `VISp` data.
+> **Status (`APPROVED`):** **EXP-0011** is complete (`status: complete`) on `main` (`7277ab6`). This proposal and [experiments/cards/EXP-0012-phase2-snn-trunk-stabilization.yaml](experiments/cards/EXP-0012-phase2-snn-trunk-stabilization.yaml) (`owner_approval: "approved by IamNishant51 on 2026-12-02"`) are **approved** for **EXP-0012** (`P2-14`–`P2-16`) implementation and execution on `main`. Does not modify M0–M7 scope or touch external Allen `VISp` data.
 
 ---
 
