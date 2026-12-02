@@ -51,7 +51,7 @@ Agents must work on the first unblocked task only. Mark an item complete only wi
 
 ## M6 — Neuroscience data pilot
 
-- [ ] T060 Select one exact dataset after question-first review.
+- [x] T060 Select one exact dataset after question-first review. (`data/DATASET_SELECTION_M6.md`)
 - [ ] T061 Create complete dataset manifest and terms review.
 - [ ] T062 Implement data adapter and format validation.
 - [ ] T063 Run small reproducible analysis with modality-appropriate claims.
