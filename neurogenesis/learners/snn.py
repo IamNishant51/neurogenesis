@@ -226,6 +226,8 @@ class SNNQLearner:
         self._last_intrinsic_reward: float = 0.0
         self._in_plasticity: LocalPlasticityStrategy | None = None
         self._out_plasticity: LocalPlasticityStrategy | None = None
+        self._replay_in_plasticity: LocalPlasticityStrategy | None = None
+        self._replay_out_plasticity: LocalPlasticityStrategy | None = None
         self.plasticity_rule: str
 
         if plasticity_config is not None and plasticity_config.enabled:
@@ -238,6 +240,12 @@ class SNNQLearner:
                 observation_dim, hidden_dim, plasticity_config
             )
             self._out_plasticity = build_plasticity_strategy(
+                hidden_dim, action_count, plasticity_config
+            )
+            self._replay_in_plasticity = build_plasticity_strategy(
+                observation_dim, hidden_dim, plasticity_config
+            )
+            self._replay_out_plasticity = build_plasticity_strategy(
                 hidden_dim, action_count, plasticity_config
             )
         else:
@@ -325,19 +333,93 @@ class SNNQLearner:
                 next_max = float(next_res.readout.max().item())
             target = effective_reward + self.discount * next_max
 
+        return self._td_update_step(
+            obs_t,
+            action,
+            target,
+            initial_state=self._pre_act_state,
+            cur_res=self._last_forward,
+            effective_reward=effective_reward,
+            in_plast=self._in_plasticity,
+            out_plast=self._out_plasticity,
+            record_norm=True,
+        )
+
+    def _zero_lif_state(self) -> tuple[Tensor, Tensor]:
+        cfg = self.network.lif.config
+        hidden = self.network.config.hidden_size
+        return (
+            torch.full((1, hidden), cfg.v_rest_mv, dtype=torch.float32),
+            torch.zeros((1, hidden), dtype=torch.float32),
+        )
+
+    def observe_replay(
+        self,
+        observation: Observation,
+        action: int,
+        reward: float,
+        next_observation: Observation,
+        terminated: bool,
+    ) -> float:
+        """Apply an isolated TD/plasticity update for one replayed transition.
+
+        Uses fresh zero LIF initial state and isolated replay plasticity traces so
+        live episode membrane potentials, exploration history, and traces stay intact.
+        """
+        if not self.trainable and self.plasticity_rule == "fixed":
+            return 0.0
+        obs_t = torch.tensor(observation, dtype=torch.float32)
+        next_obs_t = torch.tensor(next_observation, dtype=torch.float32)
+        zero_state = self._zero_lif_state()
+        with torch.no_grad():
+            if terminated:
+                next_max = 0.0
+            else:
+                next_res = self.network(next_obs_t, initial_state=zero_state, persist_state=False)
+                next_max = float(next_res.readout.max().item())
+            target = float(reward) + self.discount * next_max
+        if self._replay_in_plasticity is not None:
+            self._replay_in_plasticity.reset()
+        if self._replay_out_plasticity is not None:
+            self._replay_out_plasticity.reset()
+        return self._td_update_step(
+            obs_t,
+            action,
+            target,
+            initial_state=zero_state,
+            cur_res=None,
+            effective_reward=float(reward),
+            in_plast=self._replay_in_plasticity,
+            out_plast=self._replay_out_plasticity,
+            record_norm=False,
+        )
+
+    def _td_update_step(
+        self,
+        obs_t: Tensor,
+        action: int,
+        target: float,
+        *,
+        initial_state: tuple[Tensor, Tensor] | None,
+        cur_res: SpikingForwardResult | None,
+        effective_reward: float,
+        in_plast: LocalPlasticityStrategy | None,
+        out_plast: LocalPlasticityStrategy | None,
+        record_norm: bool,
+    ) -> float:
         if not self.trainable or self._optimizer is None:
             with torch.no_grad():
-                cur_res = (
-                    self._last_forward
-                    if self._last_forward is not None
-                    else self.network(obs_t, initial_state=self._pre_act_state, persist_state=False)
+                resolved_cur = (
+                    cur_res
+                    if cur_res is not None
+                    else self.network(obs_t, initial_state=initial_state, persist_state=False)
                 )
-                q_cur_val = float(cur_res.readout[action].item())
+                q_cur_val = float(resolved_cur.readout[action].item())
                 td_signed = target - q_cur_val
                 td_err = abs(td_signed)
                 if (
-                    self._in_plasticity is not None
-                    and self._out_plasticity is not None
+                    in_plast is not None
+                    and out_plast is not None
                     and self.plasticity_config is not None
                 ):
                     num_steps = self.network.config.num_steps
@@ -363,40 +445,43 @@ class SNNQLearner:
                         if self.plasticity_config.modulator_mode == "rpe"
                         else effective_reward
                     )
-                    d_in = self._in_plasticity.apply(
+                    d_in = in_plast.apply(
                         self.network.fc_in.weight,
                         pre_in,
-                        cur_res.spikes,
+                        resolved_cur.spikes,
                         dt_ms,
                         modulator=modulator,
                     )
-                    d_out = self._out_plasticity.apply(
+                    d_out = out_plast.apply(
                         self.network.fc_out.weight,
-                        cur_res.spikes,
+                        resolved_cur.spikes,
                         post_out,
                         dt_ms,
                         modulator=modulator,
                     )
-                    self._last_update_norm = (d_in * d_in + d_out * d_out) ** 0.5
+                    norm = (d_in * d_in + d_out * d_out) ** 0.5
                 else:
-                    self._last_update_norm = 0.0
+                    norm = 0.0
+                if record_norm:
+                    self._last_update_norm = norm
             return td_err
 
         self._optimizer.zero_grad()
-        pred_res = self.network(obs_t, initial_state=self._pre_act_state, persist_state=False)
+        pred_res = self.network(obs_t, initial_state=initial_state, persist_state=False)
         q_cur = pred_res.readout[action]
         target_t = torch.tensor(target, dtype=torch.float32)
         loss = 0.5 * (target_t - q_cur).pow(2)
         loss.backward()
 
-        before = [p.detach().clone() for p in self.network.parameters()]
+        before = [p.detach().clone() for p in self.network.parameters()] if record_norm else []
         nn.utils.clip_grad_norm_(self.network.parameters(), max_norm=1.0)
         self._optimizer.step()
-        sq_diff = sum(
-            float((p.detach() - b).pow(2).sum().item())
-            for p, b in zip(self.network.parameters(), before, strict=True)
-        )
-        self._last_update_norm = sq_diff**0.5
+        if record_norm:
+            sq_diff = sum(
+                float((p.detach() - b).pow(2).sum().item())
+                for p, b in zip(self.network.parameters(), before, strict=True)
+            )
+            self._last_update_norm = sq_diff**0.5
         return abs(target - float(q_cur.detach().item()))
 
     @property

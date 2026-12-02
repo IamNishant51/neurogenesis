@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, m0-skeleton, m1-snn, m2-plasticity, m3-prediction-curiosity]
+    branches: [main, m0-skeleton, m1-snn, m2-plasticity, m3-prediction-curiosity, m4-memory-continual]
   pull_request:
 
 permissions:

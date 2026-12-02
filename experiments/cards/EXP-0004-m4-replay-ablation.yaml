@@ -1,0 +1,112 @@
+id: EXP-0004
+status: complete # executed after preregistration; hypothesis and metrics unchanged
+question: >
+  Across a 3-task sequential 5x5 GridWorld continual-learning benchmark
+  (task_a_southeast -> task_b_northeast -> task_c_center_wall) with matched
+  per-phase budgets (35 episodes/phase across 5 seeds) and bounded capacity
+  (450 transitions), how do no-memory, memory-without-replay, FIFO+uniform
+  replay, and reservoir+task_balanced replay affect retention, forgetting,
+  from-scratch transfer, and compute/memory cost across applicable M3 learners
+  (tabular_q, linear_rate, snn_rstdp, snn_surrogate, snn_surrogate_lp) alongside
+  random and snn_fixed reference baselines?
+hypothesis: >
+  1. Storing bounded memory without replay (replay_steps=0) incurs serialized
+     memory overhead (bytes_stored > 0) with zero change in retention,
+     forgetting, or transfer relative to no-memory.
+  2. On tabular_q with shared 6D observations across tasks whose goals move,
+     naive replay of conflicting off-task transitions can induce interference
+     (negative backward transfer) rather than helping.
+  3. On shared-weight parametric learners (linear_rate, snn_surrogate,
+     snn_surrogate_lp), sequential training causes forgetting on earlier tasks;
+     FIFO capacity=450 evicts Task A/B transitions during Phase 3, whereas
+     reservoir+task_balanced retains cross-task samples in bounded memory and
+     can reduce forgetting at the measured cost of extra replay steps and
+     wall-clock time.
+  4. On sparse-reward snn_rstdp (which failed to solve single-task 5x5 in
+     EXP-0002/0003), bounded replay is unlikely to rescue maze completion under
+     sparse rewards and any failure will be reported honestly.
+mechanism_under_test:
+  - Bounded versioned EpisodicMemory (schema_version=2, capacity=450, fifo vs reservoir eviction)
+  - Deterministic ReplaySampler (uniform vs task_balanced, replay_steps=1 vs 0)
+  - 3-task sequential GridWorld continual evaluation (split=train only in memory; split=test held-out probes)
+independent_variables:
+  - reference_baselines:
+      - random_no_memory
+      - snn_fixed_no_memory
+  - tabular_q_ablation:
+      - tabular_q_no_memory
+      - tabular_q_memory_no_replay
+      - tabular_q_replay_fifo_uniform
+      - tabular_q_replay_reservoir_balanced
+  - linear_rate_ablation:
+      - linear_rate_no_memory
+      - linear_rate_memory_no_replay
+      - linear_rate_replay_fifo_uniform
+      - linear_rate_replay_reservoir_balanced
+  - snn_rstdp_ablation:
+      - snn_rstdp_no_memory
+      - snn_rstdp_memory_no_replay
+      - snn_rstdp_replay_reservoir_balanced
+  - snn_surrogate_ablation:
+      - snn_surrogate_no_memory
+      - snn_surrogate_memory_no_replay
+      - snn_surrogate_replay_fifo_uniform
+      - snn_surrogate_replay_reservoir_balanced
+  - snn_surrogate_lp_ablation:
+      - snn_surrogate_lp_no_memory
+      - snn_surrogate_lp_memory_no_replay
+      - snn_surrogate_lp_replay_reservoir_balanced
+controlled_variables:
+  - task_sequence:
+      - task_a_southeast: start=[0,0], goal=[4,4], obstacles=[[1,1],[2,2],[3,1]]
+      - task_b_northeast: start=[0,4], goal=[4,0], obstacles=[[1,3],[2,2],[3,3]]
+      - task_c_center_wall: start=[0,2], goal=[4,2], obstacles=[[2,0],[2,1],[2,2],[2,3]]
+  - episodes_per_phase: 35
+  - eval_episodes_per_task: 5
+  - discount: 0.95
+  - epsilon: 0.1
+  - snn_topology: hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+  - memory_capacity: 450
+  - replay_steps_when_enabled: 1
+  - seeds: [101, 102, 103, 104, 105]
+training_environment: "3-task sequential 5x5 GridWorld (split=train)"
+validation_environment: "per-task baseline comparison / config verification (split=val unused by learner)"
+test_environment: "seed-isolated held-out 5x5 GridWorld probes per task after each phase (split=test) plus seed-101 repeatability check"
+baselines:
+  - random_no_memory
+  - snn_fixed_no_memory
+  - tabular_q_no_memory
+  - linear_rate_no_memory
+  - snn_rstdp_no_memory
+  - snn_surrogate_no_memory
+  - snn_surrogate_lp_no_memory
+primary_metrics:
+  - average_final_return
+  - average_final_completion
+  - mean_forgetting
+  - mean_transfer_vs_scratch
+secondary_metrics:
+  - mean_zero_shot_transfer
+  - memory_bytes_stored
+  - replay_steps
+  - total_env_steps
+  - wall_clock_sec
+compute_budget: "CPU-only, 5 seeds x 20 conditions x 3 sequential tasks x 35 episodes (+ matched scratch baselines)"
+seeds: [101, 102, 103, 104, 105]
+run_count: 100
+exclusion_rules:
+  - Exclude only runs that crash, leak split!=train records into memory, or produce NaN/Inf metrics; log failures verbatim.
+analysis_plan: >
+  Report per-condition mean, std, min, and max across all 5 seeds for final
+  retention (average_final_return, average_final_completion), forgetting
+  (mean_forgetting and per-task F_j), forward transfer vs from-scratch
+  baselines, and compute/memory cost (bytes_stored, replay_steps, wall_clock_sec).
+  Verify identical seed-101 repeatability with and without replay.
+expected_failure_modes:
+  - FIFO capacity=450 evicts earlier tasks before Phase 3 ends, limiting FIFO replay retention
+  - Replay increases wall-clock cost without helping sparse-reward R-STDP or un-contextualized tabular Q
+  - LP-curiosity bonus may lower clean continual return consistent with EXP-0003
+source_ids:
+  - snntorch
+  - pytorch-install
+owner_approval: "approved-for-m4-memory-continual"
