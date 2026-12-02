@@ -1,48 +1,331 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="t d">
-<title id="t">NeuroGenesis neural mechanisms</title><desc id="d">Leaky integrate-and-fire neuron, membrane potential trace, synapse potentiation and depression, and STDP curve.</desc>
-<defs><style>
-.ink{fill:none;stroke:#263a4e;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-.fine{fill:none;stroke:#637488;stroke-width:1.6;stroke-linecap:round}
-.panel{fill:#fffefa;stroke:#263a4e;stroke-width:2}
-.h{font:700 30px Georgia,serif;fill:#23364a}
-.l{font:700 21px Arial,sans-serif;fill:#23364a}
-.s{font:16px Arial,sans-serif;fill:#526477}
-.math{font:italic 21px Georgia,serif;fill:#23364a}
-.teal{fill:#dcebe8}.rose{fill:#f3e2dc}.sand{fill:#f3e8d2}
-</style></defs>
-<rect width="1200" height="720" fill="#fbfaf6"/>
-<text x="52" y="56" class="h">Neural mechanisms under study</text>
-<text x="54" y="86" class="s">Simplified computational abstractions; biological effects vary by cell type and condition.</text>
-<path d="M42 112Q52 102 67 104H572Q586 106 590 120V380H42Z" class="panel"/>
-<text x="70" y="150" class="l">LIF neuron</text>
-<g class="ink">
-<path d="M250 250L205 210L175 190M210 215L180 220L155 205M215 225L190 255L160 262M235 240L215 285L185 300M255 245L245 195L232 172M265 248L285 200L305 178"/>
-<ellipse cx="272" cy="256" rx="44" ry="35" class="teal"/><circle cx="272" cy="256" r="10" fill="#7fa8a0" stroke="none"/>
-<path d="M316 256H390C410 256 420 245 436 235M390 256C410 267 420 278 436 288"/>
-<circle cx="440" cy="233" r="6" fill="#c89a5e"/><circle cx="440" cy="290" r="6" fill="#c89a5e"/>
-</g>
-<text x="272" y="318" text-anchor="middle" class="s">soma / integration</text>
-<path d="M70 348H560" class="fine"/>
-<text x="315" y="372" text-anchor="middle" class="math">τm dV/dt = −(V − Vrest) + R·I(t)</text>
-<path d="M620 112Q630 102 645 104H1133Q1147 106 1151 120V380H620Z" class="panel"/>
-<text x="648" y="150" class="l">Membrane potential</text>
-<path d="M690 320H1080M690 320V180" class="fine"/>
-<path d="M700 320L730 320L742 285L754 320L790 320L802 250L814 320L850 320L862 205L874 320L910 320L922 270L934 320L970 320L982 190L994 320L1030 320L1042 290L1054 320" class="ink"/>
-<text x="885" y="352" text-anchor="middle" class="s">spikes at threshold, then reset</text>
-<path d="M42 410Q52 400 67 402H572Q586 404 590 418V679H42Z" class="panel"/>
-<text x="70" y="448" class="l">Synapse</text>
-<path d="M120 500Q190 470 255 500Q285 515 285 540Q285 565 255 580Q190 610 120 580Z" class="rose" stroke="#263a4e" stroke-width="2"/>
-<path d="M330 500Q400 470 465 500Q495 515 495 540Q495 565 465 580Q400 610 330 580Z" class="teal" stroke="#263a4e" stroke-width="2"/>
-<circle cx="300" cy="525" r="5" fill="#7fa8a0"/><circle cx="315" cy="545" r="5" fill="#7fa8a0"/><circle cx="300" cy="560" r="5" fill="#7fa8a0"/>
-<text x="200" y="640" text-anchor="middle" class="s">Potentiation: strengthen</text>
-<text x="415" y="640" text-anchor="middle" class="s">Depression: weaken</text>
-<path d="M620 410Q630 400 645 402H1133Q1147 404 1151 418V679H620Z" class="panel"/>
-<text x="648" y="448" class="l">STDP</text>
-<path d="M700 560H1080M890 640V480" class="fine"/>
-<path d="M890 560C930 500 970 490 1010 505C1040 518 1060 540 1075 555" stroke="#5f8f7b" stroke-width="7" opacity=".55" fill="none"/>
-<path d="M890 560C850 620 810 630 770 615C740 602 720 580 705 565" stroke="#bd6a5e" stroke-width="7" opacity=".55" fill="none"/>
-<path d="M705 565C740 602 810 630 890 560C930 500 970 490 1075 555" class="ink"/>
-<text x="985" y="505" class="s">Potentiation</text>
-<text x="730" y="625" class="s">Depression</text>
-<text x="890" y="668" text-anchor="middle" class="s">Δt = tpost − tpre</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1120" viewBox="0 0 1800 1120" role="img" aria-labelledby="title desc">
+<title id="title">NeuroGenesis neural mechanisms under study</title>
+<desc id="desc">Detailed diagram of a leaky integrate-and-fire neuron, membrane potential spikes, a plastic synapse, spike-timing-dependent plasticity, and three-factor learning with bounded weights.</desc>
+<defs>
+  <linearGradient id="somaGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dff6f2"/><stop offset="0.55" stop-color="#9fd8d2"/><stop offset="1" stop-color="#5aa7a8"/></linearGradient>
+  <linearGradient id="preGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe1d6"/><stop offset="1" stop-color="#ef9a8a"/></linearGradient>
+  <linearGradient id="postGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dff6f2"/><stop offset="1" stop-color="#7fc7bd"/></linearGradient>
+  <linearGradient id="goldGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f6c453"/><stop offset="1" stop-color="#d95d4e"/></linearGradient>
+  <filter id="sketch" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4"/></filter>
+  <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#263a4e" flood-opacity="0.16"/></filter>
+  <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" fill="#263a4e" opacity="0.08"/></pattern>
+  <style>
+    .panel{fill:#fffefa;fill-opacity:.94;stroke:#263a4e;stroke-width:2.6;stroke-linejoin:round}
+    .ink{fill:none;stroke:#263a4e;stroke-linecap:round;stroke-linejoin:round}
+    .fine{fill:none;stroke:#6b7c8f;stroke-width:1.7;stroke-linecap:round}
+    .grid{stroke:#263a4e;stroke-width:1;opacity:.10}
+    .h{font:700 44px Georgia,serif;fill:#1d2f45}
+    .sub{font:20px Arial,sans-serif;fill:#526477}
+    .ph{font:700 30px Georgia,serif;fill:#1d2f45}
+    .l{font:700 21px Arial,sans-serif;fill:#1d2f45}
+    .s{font:18px Arial,sans-serif;fill:#40566d}
+    .xs{font:15px Arial,sans-serif;fill:#526477}
+    .math{font:italic 24px Georgia,serif;fill:#1d2f45}
+    .math2{font:italic 20px Georgia,serif;fill:#1d2f45}
+    .badge{font:700 15px Arial,sans-serif;fill:#ffffff}
+    .bouton{fill:#f6c453;stroke:#263a4e;stroke-width:1.1}
+    .ves{fill:#fff3d6;stroke:#263a4e;stroke-width:1.2}
+    .rec{fill:none;stroke:#0e7c86;stroke-width:3;stroke-linecap:round}
+  </style>
+</defs>
+<rect width="1800" height="1120" fill="#f8f2e4"/>
+<rect width="1800" height="1120" fill="url(#dots)"/>
+<path d="M0 96 C300 70 520 118 900 92 C1280 66 1500 112 1800 84 L1800 0 L0 0 Z" fill="#263a4e" opacity="0.06"/>
+<text x="52" y="64" text-anchor="start" class="h">Neural mechanisms under study</text>
+<text x="54" y="96" text-anchor="start" class="sub">Detailed computational abstractions for NeuroGenesis — simplified, testable, and not biological claims.</text>
+<path d="M52 112 H1748" stroke="#263a4e" stroke-width="2" opacity=".35"/>
+
+<!-- LIF panel -->
+<g filter="url(#soft)"><path d="M48 143 Q455.0 136 860 144 Q874 407.5 864 667 Q455.0 679 50 670 Q36 407.5 48 143 Z" class="panel" filter="url(#sketch)"/></g>
+<rect x="66" y="164" width="112" height="30" rx="15" fill="#0e7c86"/><text x="122" y="185" text-anchor="middle" class="badge">M1 · LIF</text>
+<text x="196" y="188" text-anchor="start" class="ph">Leaky integrate-and-fire neuron</text>
+<path d="M196 198 H560" stroke="#0e7c86" stroke-width="4" opacity=".55"/>
+<g class="ink" filter="url(#sketch)"><path d="M330.0 405.0 Q284.5 398.4 235.0 405.0" stroke-width="5.2"/>
+<path d="M235.0 405.0 Q204.1 423.3 168.3 430.7" stroke-width="3.7"/>
+<path d="M168.3 430.7 Q144.4 440.9 128.4 450.9" stroke-width="2.7"/>
+<path d="M128.4 450.9 Q118.4 459.6 107.2 476.1" stroke-width="1.9"/>
+<path d="M128.4 450.9 Q105.4 461.1 96.3 462.8" stroke-width="1.9"/>
+<path d="M168.3 430.7 Q139.2 439.6 119.8 435.7" stroke-width="2.7"/>
+<path d="M119.8 435.7 Q112.3 446.5 95.0 454.4" stroke-width="1.9"/>
+<path d="M119.8 435.7 Q102.9 436.9 84.9 424.8" stroke-width="1.9"/>
+<path d="M235.0 405.0 Q205.9 412.1 167.5 416.0" stroke-width="3.7"/>
+<path d="M167.5 416.0 Q135.7 413.6 116.6 418.9" stroke-width="2.7"/>
+<path d="M116.6 418.9 Q97.2 425.6 89.0 438.5" stroke-width="1.9"/>
+<path d="M116.6 418.9 Q97.4 412.8 81.9 414.7" stroke-width="1.9"/>
+<path d="M167.5 416.0 Q145.6 429.7 119.5 440.4" stroke-width="2.7"/>
+<path d="M119.5 440.4 Q100.6 450.1 85.0 446.2" stroke-width="1.9"/>
+<path d="M119.5 440.4 Q103.5 450.6 82.2 451.3" stroke-width="1.9"/>
+<path d="M167.5 416.0 Q138.9 408.8 123.3 406.8" stroke-width="2.7"/>
+<path d="M123.3 406.8 Q111.0 407.3 88.2 413.1" stroke-width="1.9"/>
+<path d="M123.3 406.8 Q114.8 399.9 94.7 394.3" stroke-width="1.9"/>
+<path d="M330.0 405.0 Q289.5 418.8 255.7 439.7" stroke-width="5.2"/>
+<path d="M255.7 439.7 Q239.5 458.5 212.2 480.2" stroke-width="3.7"/>
+<path d="M212.2 480.2 Q185.4 475.8 170.1 484.1" stroke-width="2.7"/>
+<path d="M170.1 484.1 Q152.9 476.7 137.9 481.6" stroke-width="1.9"/>
+<path d="M170.1 484.1 Q154.1 494.8 137.3 492.4" stroke-width="1.9"/>
+<path d="M212.2 480.2 Q197.5 487.8 176.6 490.2" stroke-width="2.7"/>
+<path d="M176.6 490.2 Q159.8 496.8 153.9 505.1" stroke-width="1.9"/>
+<path d="M176.6 490.2 Q168.0 491.7 148.9 499.8" stroke-width="1.9"/>
+<path d="M255.7 439.7 Q237.2 456.1 207.2 462.2" stroke-width="3.7"/>
+<path d="M207.2 462.2 Q183.4 470.7 169.4 471.9" stroke-width="2.7"/>
+<path d="M169.4 471.9 Q148.6 467.8 141.7 468.6" stroke-width="1.9"/>
+<path d="M169.4 471.9 Q165.0 488.5 150.0 495.8" stroke-width="1.9"/>
+<path d="M207.2 462.2 Q199.5 479.2 181.2 483.7" stroke-width="2.7"/>
+<path d="M181.2 483.7 Q176.8 494.4 165.0 497.6" stroke-width="1.9"/>
+<path d="M181.2 483.7 Q177.4 491.4 172.2 505.7" stroke-width="1.9"/>
+<path d="M330.0 405.0 Q296.2 385.8 252.1 368.7" stroke-width="5.2"/>
+<path d="M252.1 368.7 Q219.3 350.9 195.0 338.3" stroke-width="3.7"/>
+<path d="M195.0 338.3 Q177.8 318.7 160.1 309.7" stroke-width="2.7"/>
+<path d="M160.1 309.7 Q141.7 298.3 130.9 294.8" stroke-width="1.9"/>
+<path d="M160.1 309.7 Q139.8 313.4 127.2 305.8" stroke-width="1.9"/>
+<path d="M195.0 338.3 Q179.7 323.9 171.7 304.7" stroke-width="2.7"/>
+<path d="M171.7 304.7 Q158.4 296.9 143.1 289.9" stroke-width="1.9"/>
+<path d="M171.7 304.7 Q163.9 283.8 164.7 274.2" stroke-width="1.9"/>
+<path d="M195.0 338.3 Q173.8 332.8 153.5 320.9" stroke-width="2.7"/>
+<path d="M153.5 320.9 Q144.9 306.3 139.0 296.2" stroke-width="1.9"/>
+<path d="M153.5 320.9 Q139.6 308.7 134.4 297.9" stroke-width="1.9"/>
+<path d="M252.1 368.7 Q221.3 365.2 197.6 349.8" stroke-width="3.7"/>
+<path d="M197.6 349.8 Q177.0 341.8 169.1 319.8" stroke-width="2.7"/>
+<path d="M169.1 319.8 Q171.7 298.9 164.6 287.5" stroke-width="1.9"/>
+<path d="M169.1 319.8 Q158.1 303.9 149.9 300.3" stroke-width="1.9"/>
+<path d="M169.1 319.8 Q152.6 313.7 142.8 299.7" stroke-width="1.9"/>
+<path d="M197.6 349.8 Q184.7 351.4 159.0 339.0" stroke-width="2.7"/>
+<path d="M159.0 339.0 Q145.1 338.6 137.0 325.1" stroke-width="1.9"/>
+<path d="M159.0 339.0 Q149.0 327.5 132.2 328.4" stroke-width="1.9"/>
+<path d="M330.0 405.0 Q309.6 432.6 286.9 460.2" stroke-width="5.2"/>
+<path d="M286.9 460.2 Q275.3 482.9 275.4 514.5" stroke-width="3.7"/>
+<path d="M275.4 514.5 Q262.2 536.5 259.7 547.7" stroke-width="2.7"/>
+<path d="M259.7 547.7 Q251.3 560.2 245.3 570.4" stroke-width="1.9"/>
+<path d="M259.7 547.7 Q249.0 563.6 246.5 573.5" stroke-width="1.9"/>
+<path d="M275.4 514.5 Q280.4 530.7 280.7 552.5" stroke-width="2.7"/>
+<path d="M280.7 552.5 Q277.7 571.4 275.9 576.3" stroke-width="1.9"/>
+<path d="M280.7 552.5 Q270.6 559.7 268.6 573.5" stroke-width="1.9"/>
+<path d="M286.9 460.2 Q266.5 467.2 235.4 478.0" stroke-width="3.7"/>
+<path d="M235.4 478.0 Q216.7 482.6 195.0 473.5" stroke-width="2.7"/>
+<path d="M195.0 473.5 Q178.8 483.9 168.2 489.6" stroke-width="1.9"/>
+<path d="M195.0 473.5 Q179.5 459.6 174.8 456.8" stroke-width="1.9"/>
+<path d="M235.4 478.0 Q219.3 485.7 200.2 487.4" stroke-width="2.7"/>
+<path d="M200.2 487.4 Q187.9 494.1 175.9 489.5" stroke-width="1.9"/>
+<path d="M200.2 487.4 Q187.7 482.0 177.4 482.9" stroke-width="1.9"/>
+<path d="M286.9 460.2 Q288.7 483.4 286.7 513.3" stroke-width="3.7"/>
+<path d="M286.7 513.3 Q278.4 525.8 283.9 550.2" stroke-width="2.7"/>
+<path d="M283.9 550.2 Q281.0 562.3 268.7 572.0" stroke-width="1.9"/>
+<path d="M283.9 550.2 Q285.8 566.8 293.1 572.2" stroke-width="1.9"/>
+<path d="M283.9 550.2 Q283.1 559.0 271.1 575.8" stroke-width="1.9"/>
+<path d="M286.7 513.3 Q296.0 534.7 297.6 545.4" stroke-width="2.7"/>
+<path d="M297.6 545.4 Q305.4 561.3 301.2 567.1" stroke-width="1.9"/>
+<path d="M297.6 545.4 Q299.0 551.1 289.8 570.2" stroke-width="1.9"/>
+<path d="M330.0 405.0 Q311.1 374.3 285.7 348.3" stroke-width="5.2"/>
+<path d="M285.7 348.3 Q282.8 318.0 271.2 294.3" stroke-width="3.7"/>
+<path d="M271.2 294.3 Q260.9 275.1 240.6 263.6" stroke-width="2.7"/>
+<path d="M240.6 263.6 Q233.9 249.9 218.9 243.9" stroke-width="1.9"/>
+<path d="M240.6 263.6 Q224.2 266.4 212.6 259.1" stroke-width="1.9"/>
+<path d="M240.6 263.6 Q240.2 247.8 235.9 234.9" stroke-width="1.9"/>
+<path d="M271.2 294.3 Q284.7 270.3 285.9 257.1" stroke-width="2.7"/>
+<path d="M285.9 257.1 Q281.8 235.8 284.3 225.4" stroke-width="1.9"/>
+<path d="M285.9 257.1 Q287.6 244.2 294.4 228.3" stroke-width="1.9"/>
+<path d="M285.9 257.1 Q292.2 240.9 296.4 231.6" stroke-width="1.9"/>
+<path d="M271.2 294.3 Q277.4 277.6 271.7 259.7" stroke-width="2.7"/>
+<path d="M271.7 259.7 Q274.0 241.6 280.1 235.5" stroke-width="1.9"/>
+<path d="M271.7 259.7 Q271.8 253.1 277.1 236.8" stroke-width="1.9"/>
+<path d="M285.7 348.3 Q274.2 324.4 268.0 303.0" stroke-width="3.7"/>
+<path d="M268.0 303.0 Q257.6 296.7 249.3 278.1" stroke-width="2.7"/>
+<path d="M249.3 278.1 Q245.3 267.4 246.9 255.4" stroke-width="1.9"/>
+<path d="M249.3 278.1 Q238.2 276.4 229.1 272.6" stroke-width="1.9"/>
+<path d="M268.0 303.0 Q264.4 282.2 262.4 269.4" stroke-width="2.7"/>
+<path d="M262.4 269.4 Q262.4 251.4 271.7 245.0" stroke-width="1.9"/>
+<path d="M262.4 269.4 Q258.3 261.4 258.7 244.6" stroke-width="1.9"/>
+<path d="M285.7 348.3 Q273.2 318.8 268.4 297.8" stroke-width="3.7"/>
+<path d="M268.4 297.8 Q261.6 277.0 245.0 268.2" stroke-width="2.7"/>
+<path d="M245.0 268.2 Q241.9 257.3 233.3 246.6" stroke-width="1.9"/>
+<path d="M245.0 268.2 Q226.4 264.3 221.5 253.4" stroke-width="1.9"/>
+<path d="M268.4 297.8 Q267.8 276.2 269.3 263.7" stroke-width="2.7"/>
+<path d="M269.3 263.7 Q266.4 257.9 270.4 242.3" stroke-width="1.9"/>
+<path d="M269.3 263.7 Q271.3 257.5 268.6 237.6" stroke-width="1.9"/>
+<path d="M269.3 263.7 Q276.9 251.9 273.5 237.0" stroke-width="1.9"/>
+<path d="M330.0 405.0 Q328.0 433.6 319.9 462.1" stroke-width="5.2"/>
+<path d="M319.9 462.1 Q318.0 483.8 309.2 506.2" stroke-width="3.7"/>
+<path d="M309.2 506.2 Q314.6 523.0 312.5 539.3" stroke-width="2.7"/>
+<path d="M312.5 539.3 Q313.5 545.9 320.6 558.8" stroke-width="1.9"/>
+<path d="M312.5 539.3 Q311.4 546.8 320.4 561.9" stroke-width="1.9"/>
+<path d="M309.2 506.2 Q295.1 519.8 293.1 536.0" stroke-width="2.7"/>
+<path d="M293.1 536.0 Q287.9 552.0 284.8 556.6" stroke-width="1.9"/>
+<path d="M293.1 536.0 Q290.9 550.0 278.8 556.7" stroke-width="1.9"/>
+<path d="M319.9 462.1 Q317.6 483.7 319.4 498.1" stroke-width="3.7"/>
+<path d="M319.4 498.1 Q315.6 509.0 304.9 518.6" stroke-width="2.7"/>
+<path d="M304.9 518.6 Q301.9 520.0 300.8 534.6" stroke-width="1.9"/>
+<path d="M304.9 518.6 Q299.9 522.4 297.6 535.7" stroke-width="1.9"/>
+<path d="M319.4 498.1 Q321.4 503.1 320.0 521.3" stroke-width="2.7"/>
+<path d="M320.0 521.3 Q321.6 523.4 319.2 535.7" stroke-width="1.9"/>
+<path d="M320.0 521.3 Q318.9 524.5 321.1 535.8" stroke-width="1.9"/>
+<path d="M319.4 498.1 Q320.6 515.0 325.1 524.8" stroke-width="2.7"/>
+<path d="M325.1 524.8 Q322.9 532.7 334.1 539.6" stroke-width="1.9"/>
+<path d="M325.1 524.8 Q323.2 537.1 317.1 541.6" stroke-width="1.9"/>
+<path d="M325.1 524.8 Q331.6 530.9 325.4 545.4" stroke-width="1.9"/>
+<path d="M319.9 462.1 Q323.1 481.3 336.7 495.7" stroke-width="3.7"/>
+<path d="M336.7 495.7 Q350.8 500.5 357.4 514.5" stroke-width="2.7"/>
+<path d="M357.4 514.5 Q366.3 528.9 366.1 530.2" stroke-width="1.9"/>
+<path d="M357.4 514.5 Q363.3 518.9 374.5 518.3" stroke-width="1.9"/>
+<path d="M336.7 495.7 Q337.8 502.6 332.9 521.4" stroke-width="2.7"/>
+<path d="M332.9 521.4 Q334.1 534.2 327.7 537.2" stroke-width="1.9"/>
+<path d="M332.9 521.4 Q337.4 533.4 328.3 537.4" stroke-width="1.9"/>
+<path d="M330.0 405.0 Q321.8 375.6 317.9 348.3" stroke-width="5.2"/>
+<path d="M317.9 348.3 Q318.9 333.4 310.0 309.5" stroke-width="3.7"/>
+<path d="M310.0 309.5 Q320.4 299.1 321.6 282.9" stroke-width="2.7"/>
+<path d="M321.6 282.9 Q326.0 278.6 336.8 265.6" stroke-width="1.9"/>
+<path d="M321.6 282.9 Q325.2 277.0 330.7 264.5" stroke-width="1.9"/>
+<path d="M310.0 309.5 Q307.2 290.4 295.1 282.9" stroke-width="2.7"/>
+<path d="M295.1 282.9 Q288.6 274.0 279.0 268.6" stroke-width="1.9"/>
+<path d="M295.1 282.9 Q280.0 273.8 273.7 272.9" stroke-width="1.9"/>
+<path d="M295.1 282.9 Q299.3 275.3 292.8 262.2" stroke-width="1.9"/>
+<path d="M317.9 348.3 Q315.5 326.7 300.5 316.7" stroke-width="3.7"/>
+<path d="M300.5 316.7 Q296.3 306.9 286.9 293.1" stroke-width="2.7"/>
+<path d="M286.9 293.1 Q281.8 287.1 284.6 275.8" stroke-width="1.9"/>
+<path d="M286.9 293.1 Q279.5 286.5 273.0 279.0" stroke-width="1.9"/>
+<path d="M300.5 316.7 Q290.3 308.4 285.0 294.4" stroke-width="2.7"/>
+<path d="M285.0 294.4 Q273.7 283.8 270.9 284.0" stroke-width="1.9"/>
+<path d="M285.0 294.4 Q275.1 281.6 274.1 276.9" stroke-width="1.9"/></g>
+<g><circle cx="107.2" cy="476.1" r="4.2" class="bouton"/>
+<circle cx="96.3" cy="462.8" r="4.8" class="bouton"/>
+<circle cx="95.0" cy="454.4" r="5.4" class="bouton"/>
+<circle cx="84.9" cy="424.8" r="4.3" class="bouton"/>
+<circle cx="89.0" cy="438.5" r="3.7" class="bouton"/>
+<circle cx="81.9" cy="414.7" r="3.3" class="bouton"/>
+<circle cx="85.0" cy="446.2" r="3.5" class="bouton"/>
+<circle cx="82.2" cy="451.3" r="3.6" class="bouton"/>
+<circle cx="88.2" cy="413.1" r="3.4" class="bouton"/>
+<circle cx="94.7" cy="394.3" r="3.0" class="bouton"/>
+<circle cx="137.9" cy="481.6" r="4.3" class="bouton"/>
+<circle cx="137.3" cy="492.4" r="3.7" class="bouton"/>
+<circle cx="153.9" cy="505.1" r="5.4" class="bouton"/>
+<circle cx="148.9" cy="499.8" r="4.4" class="bouton"/>
+<circle cx="141.7" cy="468.6" r="4.7" class="bouton"/>
+<circle cx="150.0" cy="495.8" r="3.3" class="bouton"/>
+<circle cx="165.0" cy="497.6" r="5.2" class="bouton"/>
+<circle cx="172.2" cy="505.7" r="4.2" class="bouton"/>
+<circle cx="130.9" cy="294.8" r="5.2" class="bouton"/>
+<circle cx="127.2" cy="305.8" r="4.4" class="bouton"/>
+<circle cx="143.1" cy="289.9" r="4.2" class="bouton"/>
+<circle cx="164.7" cy="274.2" r="4.1" class="bouton"/>
+<circle cx="139.0" cy="296.2" r="3.5" class="bouton"/>
+<circle cx="134.4" cy="297.9" r="3.1" class="bouton"/>
+<circle cx="164.6" cy="287.5" r="5.4" class="bouton"/>
+<circle cx="149.9" cy="300.3" r="4.2" class="bouton"/>
+<circle cx="142.8" cy="299.7" r="5.1" class="bouton"/>
+<circle cx="137.0" cy="325.1" r="4.0" class="bouton"/>
+<circle cx="132.2" cy="328.4" r="3.2" class="bouton"/>
+<circle cx="245.3" cy="570.4" r="4.6" class="bouton"/>
+<circle cx="246.5" cy="573.5" r="3.1" class="bouton"/>
+<circle cx="275.9" cy="576.3" r="3.4" class="bouton"/>
+<circle cx="268.6" cy="573.5" r="4.4" class="bouton"/>
+<circle cx="168.2" cy="489.6" r="3.8" class="bouton"/>
+<circle cx="174.8" cy="456.8" r="5.5" class="bouton"/>
+<circle cx="175.9" cy="489.5" r="3.3" class="bouton"/>
+<circle cx="177.4" cy="482.9" r="4.9" class="bouton"/>
+<circle cx="268.7" cy="572.0" r="4.5" class="bouton"/>
+<circle cx="293.1" cy="572.2" r="5.0" class="bouton"/>
+<circle cx="271.1" cy="575.8" r="3.6" class="bouton"/>
+<circle cx="301.2" cy="567.1" r="4.3" class="bouton"/>
+<circle cx="289.8" cy="570.2" r="4.1" class="bouton"/>
+<circle cx="218.9" cy="243.9" r="4.1" class="bouton"/>
+<circle cx="212.6" cy="259.1" r="5.2" class="bouton"/>
+<circle cx="235.9" cy="234.9" r="5.5" class="bouton"/>
+<circle cx="284.3" cy="225.4" r="3.8" class="bouton"/>
+<circle cx="294.4" cy="228.3" r="4.6" class="bouton"/>
+<circle cx="296.4" cy="231.6" r="4.5" class="bouton"/>
+<circle cx="280.1" cy="235.5" r="4.9" class="bouton"/>
+<circle cx="277.1" cy="236.8" r="5.4" class="bouton"/>
+<circle cx="246.9" cy="255.4" r="3.5" class="bouton"/>
+<circle cx="229.1" cy="272.6" r="3.5" class="bouton"/>
+<circle cx="271.7" cy="245.0" r="4.7" class="bouton"/>
+<circle cx="258.7" cy="244.6" r="3.4" class="bouton"/>
+<circle cx="233.3" cy="246.6" r="3.4" class="bouton"/>
+<circle cx="221.5" cy="253.4" r="3.2" class="bouton"/>
+<circle cx="270.4" cy="242.3" r="3.0" class="bouton"/>
+<circle cx="268.6" cy="237.6" r="4.1" class="bouton"/>
+<circle cx="273.5" cy="237.0" r="4.5" class="bouton"/>
+<circle cx="320.6" cy="558.8" r="3.7" class="bouton"/>
+<circle cx="320.4" cy="561.9" r="3.6" class="bouton"/>
+<circle cx="284.8" cy="556.6" r="4.8" class="bouton"/>
+<circle cx="278.8" cy="556.7" r="4.8" class="bouton"/>
+<circle cx="300.8" cy="534.6" r="4.1" class="bouton"/>
+<circle cx="297.6" cy="535.7" r="4.7" class="bouton"/>
+<circle cx="319.2" cy="535.7" r="5.3" class="bouton"/>
+<circle cx="321.1" cy="535.8" r="5.0" class="bouton"/>
+<circle cx="334.1" cy="539.6" r="4.6" class="bouton"/>
+<circle cx="317.1" cy="541.6" r="4.7" class="bouton"/>
+<circle cx="325.4" cy="545.4" r="5.3" class="bouton"/></g>
+<ellipse cx="365" cy="405" rx="82" ry="60" fill="url(#somaGrad)" stroke="#263a4e" stroke-width="3"/>
+<circle cx="365" cy="405" r="25" fill="#f8f2e4" stroke="#263a4e" stroke-width="2.4"/>
+<circle cx="365" cy="405" r="10" fill="#0e7c86" opacity=".75"/>
+<path d="M447 405 C500 405 515 390 555 398 L690 398" class="ink" stroke-width="5"/>
+<g fill="#f3e8d2" stroke="#263a4e" stroke-width="2"><rect x="500" y="384" width="42" height="28" rx="13" transform="rotate(-3 521 398)"/><rect x="552" y="384" width="42" height="28" rx="13"/><rect x="604" y="384" width="42" height="28" rx="13"/><rect x="656" y="384" width="42" height="28" rx="13"/></g>
+<path d="M698 398 C735 390 750 360 775 338 M698 398 C738 405 758 428 782 452 M698 398 H790" class="ink" stroke-width="3.4"/>
+<circle cx="778" cy="336" r="7" class="bouton"/><circle cx="785" cy="454" r="7" class="bouton"/><circle cx="793" cy="398" r="7" class="bouton"/>
+<text x="150" y="300" text-anchor="start" class="l">dendritic inputs</text><text x="150" y="326" text-anchor="start" class="s">many weak currents I(t)</text>
+<text x="365" y="492" text-anchor="middle" class="s">soma: integration</text>
+<text x="585" y="356" text-anchor="start" class="l">axon</text><text x="585" y="446" text-anchor="start" class="s">spike output</text>
+<!-- RC inset -->
+<g><rect x="606" y="214" width="232" height="142" rx="14" fill="#f8f2e4" stroke="#263a4e" stroke-width="2"/>
+<text x="722" y="240" text-anchor="middle" class="l">RC equivalent</text>
+<path d="M646 316 H676 M646 316 V286 M676 316 V286 M676 286 H716 M646 286 H716" class="fine"/>
+<path d="M716 286 H748 M748 286 l8 -12 l12 24 l12 -24 l12 24 l8 -12 M716 316 H800 M800 316 V286 M800 286 H800" class="fine"/>
+<path d="M716 272 V300 M728 272 V300" stroke="#263a4e" stroke-width="3"/>
+<path d="M640 316 H806 M723 316 V334 M706 334 H740 M714 342 H732" class="fine"/>
+<text x="722" y="266" text-anchor="middle" class="math2">C_m</text><text x="772" y="266" text-anchor="middle" class="s">R_m leak</text><text x="722" y="352" text-anchor="middle" class="math2">τ_m = R_m C_m</text>
+<path d="M646 286 C630 280 626 264 640 252" stroke="#d95d4e" stroke-width="3" fill="none" marker-end="url(#arrow)"/><text x="612" y="250" class="math2">I(t)</text></g>
+<rect x="76" y="548" width="758" height="96" rx="16" fill="#263a4e"/>
+<text x="455" y="590" text-anchor="middle" font-family="Georgia,serif" font-style="italic" font-size="27" fill="#ffffff">τ_m dV/dt = −(V − V_rest) + R_m I(t)</text>
+<text x="455" y="624" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" fill="#dff6f2">if V ≥ θ → emit spike, then V ← V_reset</text>
+
+<!-- Membrane panel -->
+<g filter="url(#soft)"><path d="M908 143 Q1330.0 136 1750 144 Q1764 407.5 1754 667 Q1330.0 679 910 670 Q896 407.5 908 143 Z" class="panel" filter="url(#sketch)"/></g>
+<rect x="926" y="164" width="150" height="30" rx="15" fill="#d95d4e"/><text x="1001" y="185" text-anchor="middle" class="badge">SPIKES</text>
+<text x="1094" y="188" text-anchor="start" class="ph">Membrane potential V(t)</text>
+<path d="M1094 198 H1510" stroke="#d95d4e" stroke-width="4" opacity=".5"/>
+<g class="grid"><path d="M1040 250 V560"/><path d="M1120 250 V560"/><path d="M1200 250 V560"/><path d="M1280 250 V560"/><path d="M1360 250 V560"/><path d="M1440 250 V560"/><path d="M1520 250 V560"/><path d="M1600 250 V560"/><path d="M1680 250 V560"/><path d="M1010 280 H1690"/><path d="M1010 336 H1690"/><path d="M1010 392 H1690"/><path d="M1010 448 H1690"/><path d="M1010 504 H1690"/><path d="M1010 560 H1690"/></g>
+<rect x="1192" y="250" width="42" height="310" fill="#f6c453" opacity=".18"/><rect x="1378" y="250" width="42" height="310" fill="#f6c453" opacity=".18"/><rect x="1560" y="250" width="42" height="310" fill="#f6c453" opacity=".18"/>
+<path d="M1010 560 H1690 M1010 560 V238" class="fine"/>
+<path d="M1010 300 H1690" stroke="#d95d4e" stroke-width="2.4" stroke-dasharray="9 7"/>
+<path d="M1010 500 H1690" stroke="#0e7c86" stroke-width="2" stroke-dasharray="3 6" opacity=".7"/>
+<path d="M1015 500 C1060 500 1075 462 1095 500 C1125 500 1135 438 1155 500 L1178 500 L1192 214 L1206 532 C1230 520 1245 500 1275 500 C1305 500 1315 420 1335 500 L1365 500 L1378 246 L1391 532 C1418 518 1432 500 1462 500 C1492 500 1502 455 1522 500 L1548 500 L1560 292 L1573 532 C1600 518 1615 500 1645 500 L1680 500" class="ink" stroke-width="3.4" filter="url(#glow)"/>
+<text x="1698" y="306" text-anchor="start" class="math2">θ</text><text x="1698" y="506" text-anchor="start" class="s">V_rest</text>
+<text x="1213" y="238" text-anchor="middle" class="l">spike</text><text x="1213" y="586" text-anchor="middle" class="xs">reset + refractory</text>
+<text x="1350" y="606" text-anchor="middle" class="s">time →</text><text x="970" y="405" text-anchor="middle" class="math2">V</text>
+<g stroke="#263a4e" stroke-width="3"><path d="M1095 626 v18"/><path d="M1192 626 v18"/><path d="M1378 626 v18"/><path d="M1560 626 v18"/></g>
+<text x="1350" y="656" text-anchor="middle" class="s">spike raster: threshold crossings become discrete events</text>
+
+<!-- Synapse panel -->
+<g filter="url(#soft)"><path d="M48 703 Q470.0 696 890 704 Q904 875.0 894 1042 Q470.0 1054 50 1045 Q36 875.0 48 703 Z" class="panel" filter="url(#sketch)"/></g>
+<rect x="66" y="724" width="132" height="30" rx="15" fill="#6c5ce7"/><text x="132" y="745" text-anchor="middle" class="badge">M2 · SYNAPSE</text>
+<text x="214" y="748" text-anchor="start" class="ph">Plastic synapse zoom</text>
+<path d="M150 812 C210 772 300 772 350 812 C385 840 385 878 350 902 C300 936 210 936 150 902 C118 878 118 840 150 812 Z" fill="url(#preGrad)" stroke="#263a4e" stroke-width="3"/>
+<path d="M150 812 C210 772 300 772 350 812" class="ink" stroke-width="3"/>
+<g><circle cx="205" cy="835" r="13" class="ves"/><circle cx="245" cy="822" r="13" class="ves"/><circle cx="285" cy="838" r="13" class="ves"/><circle cx="225" cy="868" r="13" class="ves"/><circle cx="270" cy="872" r="13" class="ves"/><circle cx="315" cy="858" r="13" class="ves"/></g>
+<path d="M390 790 H520" stroke="#f6c453" stroke-width="5" opacity=".55"/>
+<g fill="#f6c453" stroke="#263a4e"><circle cx="410" cy="842" r="6"/><circle cx="445" cy="858" r="6"/><circle cx="480" cy="842" r="6"/><circle cx="430" cy="884" r="6"/><circle cx="470" cy="884" r="6"/></g>
+<path d="M560 812 C620 772 710 772 760 812 C795 840 795 878 760 902 C710 936 620 936 560 902 C528 878 528 840 560 812 Z" fill="url(#postGrad)" stroke="#263a4e" stroke-width="3"/>
+<g class="rec"><path d="M600 858 v-24 M600 834 l-12 -16 M600 834 l12 -16"/><path d="M645 858 v-24 M645 834 l-12 -16 M645 834 l12 -16"/><path d="M690 858 v-24 M690 834 l-12 -16 M690 834 l12 -16"/><path d="M735 858 v-24 M735 834 l-12 -16 M735 834 l12 -16"/></g>
+<text x="250" y="958" text-anchor="middle" class="s">presynaptic bouton</text><text x="455" y="958" text-anchor="middle" class="s">cleft</text><text x="660" y="958" text-anchor="middle" class="s">postsynaptic receptors</text>
+<g><rect x="612" y="972" width="240" height="46" rx="12" fill="#f8f2e4" stroke="#263a4e" stroke-width="2"/><path d="M640 1000 h54 M667 1000 v-16 M667 984 l-8 10 M667 984 l8 10" stroke="#0e7c86" stroke-width="3" fill="none"/><text x="706" y="1002" class="s">w ↑ strengthen</text><path d="M640 1012 h54" stroke="#d95d4e" stroke-width="3"/><text x="706" y="1016" class="s">w ↓ weaken</text></g>
+<text x="250" y="1000" text-anchor="middle" class="s">vesicles release signal; receptors set the effect</text>
+
+<!-- STDP panel -->
+<g filter="url(#soft)"><path d="M938 703 Q1345.0 696 1750 704 Q1764 875.0 1754 1042 Q1345.0 1054 940 1045 Q926 875.0 938 703 Z" class="panel" filter="url(#sketch)"/></g>
+<rect x="956" y="724" width="178" height="30" rx="15" fill="#0e7c86"/><text x="1045" y="745" text-anchor="middle" class="badge">STDP + 3-FACTOR</text>
+<text x="1150" y="748" text-anchor="start" class="ph">Timing decides the sign</text>
+<path d="M1010 880 H1690 M1345 790 V980" class="fine"/>
+<path d="M1354 792 C1420 800 1500 838 1585 862 C1625 872 1660 878 1690 880" stroke="#0e7c86" stroke-width="7" fill="none" opacity=".35"/>
+<path d="M1354 792 C1420 800 1500 838 1585 862 C1625 872 1660 878 1690 880" class="ink" stroke-width="3.4"/>
+<path d="M1336 968 C1270 960 1190 922 1105 898 C1065 888 1030 882 1010 880" stroke="#d95d4e" stroke-width="7" fill="none" opacity=".35"/>
+<path d="M1336 968 C1270 960 1190 922 1105 898 C1065 888 1030 882 1010 880" class="ink" stroke-width="3.4"/>
+<text x="1518" y="824" text-anchor="middle" class="l">LTP: pre → post</text><text x="1518" y="850" text-anchor="middle" class="s">Δw &gt; 0</text>
+<text x="1172" y="940" text-anchor="middle" class="l">LTD: post → pre</text><text x="1172" y="966" text-anchor="middle" class="s">Δw &lt; 0</text>
+<text x="1345" y="1010" text-anchor="middle" class="math2">Δt = t_post − t_pre</text><text x="982" y="792" text-anchor="start" class="math2">Δw</text>
+<g><rect x="1010" y="986" width="680" height="44" rx="12" fill="#263a4e"/><text x="1350" y="1015" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" fill="#ffffff">three-factor: eligibility e(t) × modulatory gate → Δw, bounded by w_min ≤ w ≤ w_max</text></g>
+
+<path d="M52 1072 H1748" stroke="#263a4e" stroke-width="2" opacity=".35"/>
+<text x="900" y="1102" text-anchor="middle" class="s">Simplified computational abstractions · STDP varies by cell type, region and condition · simulated neuron ≠ biological neuron</text>
+<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#d95d4e"/></marker></defs>
 </svg>
