@@ -25,6 +25,7 @@ from neurogenesis.memory import (
     ReplaySampler,
     disabled_memory_stats,
 )
+from neurogenesis.meta import MetaController
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ class ContinualRunSummary:
     total_env_steps: int
     wall_clock_sec: float
     transition_digest: str
+    meta_change_count: int = 0
+    meta_change_log: tuple[dict[str, Any], ...] = ()
 
 
 def default_continual_tasks() -> tuple[TaskSpec, ...]:
@@ -200,6 +203,8 @@ def _train_phase(
     replay_sampler: ReplaySampler | None,
     replay_steps_per_step: int,
     step_offset: int,
+    episode_offset: int = 0,
+    meta_controller: MetaController | None = None,
     transition_hasher: Any | None = None,
 ) -> tuple[int, int]:
     """Train `learner` on `split='train'` for one task phase and optionally replay."""
@@ -214,9 +219,11 @@ def _train_phase(
         obs = env.reset()
         learner.reset_episode()
         ep_step = 0
+        ep_return = 0.0
         while True:
             action = learner.act(obs)
             step = env.step(action)
+            ep_return += step.reward
             learner.observe(obs, action, step.reward, step.observation, step.terminated)
             if memory is not None:
                 memory.append(
@@ -234,8 +241,13 @@ def _train_phase(
                         checkpoint_ref=f"{task.task_id}:ep:{ep}",
                     )
                 )
-                if replay_sampler is not None and replay_steps_per_step > 0:
-                    for rec in replay_sampler.sample(memory, replay_steps_per_step):
+                active_replay = (
+                    meta_controller.replay_steps
+                    if meta_controller is not None
+                    else replay_steps_per_step
+                )
+                if replay_sampler is not None and active_replay > 0:
+                    for rec in replay_sampler.sample(memory, active_replay):
                         _apply_replay_transition(learner, rec)
                         replay_executed += 1
             if transition_hasher is not None:
@@ -259,6 +271,14 @@ def _train_phase(
             ep_step += 1
             if step.terminated or step.truncated:
                 break
+        if meta_controller is not None:
+            meta_controller.record_episode(
+                episode=episode_offset + ep,
+                step_index=step_offset + env_steps,
+                score=ep_return,
+                eval_split="train",
+                learner=learner,
+            )
     return env_steps, replay_executed
 
 
@@ -296,6 +316,11 @@ def run_continual_sequence(
     seeds = set_global_seeds(seed, "train")
     learner_seed = derive_seed(seed, "train", "continual_learner")
     replay_steps_cfg = learner_config.memory.replay_steps if learner_config.memory else 0
+    meta_controller = (
+        MetaController(learner_config, split="train")
+        if learner_config.meta is not None and learner_config.meta.enabled
+        else None
+    )
 
     learner = build_learner(
         learner_config,
@@ -316,7 +341,14 @@ def run_continual_sequence(
             learner_config.memory.replay_policy,
             seed=derive_seed(seed, "train", "continual_replay"),
         )
-        if learner_config.memory is not None and replay_steps_cfg > 0
+        if learner_config.memory is not None
+        and (
+            replay_steps_cfg > 0
+            or (
+                meta_controller is not None
+                and any(b.parameter == "replay_steps" for b in meta_controller.config.bounds)
+            )
+        )
         else None
     )
 
@@ -336,7 +368,7 @@ def run_continual_sequence(
     return_matrix.append([r for r, _ in p0_eval])
     completion_matrix.append([c for _, c in p0_eval])
 
-    for task in task_seq:
+    for phase_idx, task in enumerate(task_seq):
         phase_env_steps, phase_replay = _train_phase(
             learner,
             task,
@@ -346,6 +378,8 @@ def run_continual_sequence(
             replay_sampler=replay_sampler,
             replay_steps_per_step=replay_steps_cfg,
             step_offset=total_env_steps,
+            episode_offset=phase_idx * episodes_per_phase,
+            meta_controller=meta_controller,
             transition_hasher=transition_hasher,
         )
         total_env_steps += phase_env_steps
@@ -377,12 +411,24 @@ def run_continual_sequence(
             if learner_config.memory is not None
             else None
         )
+        scratch_meta = (
+            MetaController(learner_config, split="train")
+            if learner_config.meta is not None and learner_config.meta.enabled
+            else None
+        )
         scratch_sampler = (
             ReplaySampler(
                 learner_config.memory.replay_policy,
                 seed=derive_seed(seed, "train", f"scratch_replay_{task.task_id}"),
             )
-            if learner_config.memory is not None and replay_steps_cfg > 0
+            if learner_config.memory is not None
+            and (
+                replay_steps_cfg > 0
+                or (
+                    scratch_meta is not None
+                    and any(b.parameter == "replay_steps" for b in scratch_meta.config.bounds)
+                )
+            )
             else None
         )
         _train_phase(
@@ -394,6 +440,7 @@ def run_continual_sequence(
             replay_sampler=scratch_sampler,
             replay_steps_per_step=replay_steps_cfg,
             step_offset=0,
+            meta_controller=scratch_meta,
         )
         scratch_ret, _ = _evaluate_task(
             scratch_learner, task, base_seed=seed, eval_episodes=eval_episodes
@@ -410,6 +457,11 @@ def run_continual_sequence(
             round(total_replay_steps / total_env_steps, 6) if total_env_steps > 0 else 0.0
         )
 
+    meta_summary: dict[str, Any] = (
+        meta_controller.summary()
+        if meta_controller is not None
+        else {"enabled": False, "total_changes": 0, "rollbacks": 0, "change_log": []}
+    )
     transition_digest = transition_hasher.hexdigest()
     metrics_payload: dict[str, Any] = {
         "experiment_id": experiment_id,
@@ -425,6 +477,7 @@ def run_continual_sequence(
         "total_replay_steps": total_replay_steps,
         "wall_clock_sec": wall_clock_sec,
         "memory_stats": memory_stats,
+        "meta_summary": meta_summary,
         "transition_digest": transition_digest,
         **continual_metrics,
     }
@@ -484,4 +537,6 @@ def run_continual_sequence(
         total_env_steps=total_env_steps,
         wall_clock_sec=wall_clock_sec,
         transition_digest=transition_digest,
+        meta_change_count=int(meta_summary["total_changes"]),
+        meta_change_log=tuple(meta_summary["change_log"]),
     )

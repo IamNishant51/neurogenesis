@@ -2,6 +2,8 @@
 
 from neurogenesis.config.load import load_config
 from neurogenesis.config.schema import (
+    META_PARAMETER_HARD_LIMITS,
+    META_PARAMETER_WHITELIST,
     EnvironmentConfig,
     EvictionPolicy,
     ExperimentConfig,
@@ -9,6 +11,9 @@ from neurogenesis.config.schema import (
     ExplorationKind,
     LearnerConfig,
     MemoryConfig,
+    MetaBound,
+    MetaControllerConfig,
+    MetaParameterName,
     PlasticityConfig,
     PredictionConfig,
     ReplayPolicy,
@@ -23,7 +28,12 @@ __all__ = [
     "ExplorationConfig",
     "ExplorationKind",
     "LearnerConfig",
+    "META_PARAMETER_HARD_LIMITS",
+    "META_PARAMETER_WHITELIST",
     "MemoryConfig",
+    "MetaBound",
+    "MetaControllerConfig",
+    "MetaParameterName",
     "PlasticityConfig",
     "PredictionConfig",
     "ReplayPolicy",
