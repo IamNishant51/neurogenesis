@@ -125,17 +125,21 @@ def disabled_memory_stats() -> dict[str, Any]:
         "replay_ratio": 0.0,
         "bytes_stored": 0,
         "migrated_count": 0,
+        "per_task_counts": {},
     }
 
 
 class EpisodicMemory:
-    """Bounded episodic transition buffer with explicit FIFO or reservoir eviction.
+    """Bounded episodic transition buffer with explicit FIFO, reservoir, or per-task FIFO eviction.
 
     Eviction policies:
     - ``fifo``: appends while ``len(records) < capacity``; once full, evicts the oldest
       inserted record (index 0) and appends the newest record at the tail.
     - ``reservoir``: Vitter Algorithm R using a dedicated deterministic PRNG so each of
       ``total_seen`` inserted records has uniform inclusion probability ``capacity / total_seen``.
+    - ``per_task_fifo``: dynamically caps each seen ``task_id`` at ``capacity // len(seen_tasks)``
+      (distributing remainder across sorted seen tasks without future task knowledge) and evicts
+      the oldest records first within over-quota task buckets.
     """
 
     def __init__(self, config: MemoryConfig | None = None, *, seed: int = 0) -> None:
@@ -155,6 +159,13 @@ class EpisodicMemory:
         """Read-only snapshot of stored records in buffer order."""
         return tuple(self._records)
 
+    def per_task_counts(self) -> dict[str, int]:
+        """Return sorted mapping of currently stored record counts per task_id."""
+        counts: dict[str, int] = {}
+        for rec in self._records:
+            counts[rec.task_id] = counts.get(rec.task_id, 0) + 1
+        return {task_id: counts[task_id] for task_id in sorted(counts)}
+
     def append(self, record: MemoryRecord) -> None:
         """Insert a training transition while strictly enforcing capacity and split isolation."""
         if record.split != "train":
@@ -162,6 +173,37 @@ class EpisodicMemory:
                 f"EpisodicMemory accepts split='train' only; rejected split={record.split!r}."
             )
         self._total_seen += 1
+        if self.config.eviction_policy == "per_task_fifo":
+            # ponytail: O(capacity) scan per append (~0.05s at cap=450); use deques if scaled.
+            self._records.append(record)
+            counts: dict[str, int] = {}
+            for rec in self._records:
+                counts[rec.task_id] = counts.get(rec.task_id, 0) + 1
+            seen_tasks = sorted(counts)
+            base_quota, remainder = divmod(self.config.capacity, len(seen_tasks))
+            quotas = {
+                task_id: base_quota + (1 if idx < remainder else 0)
+                for idx, task_id in enumerate(seen_tasks)
+            }
+            excess = {
+                task_id: counts[task_id] - quotas[task_id]
+                for task_id in seen_tasks
+                if counts[task_id] > quotas[task_id]
+            }
+            if excess:
+                kept: list[MemoryRecord] = []
+                removed = 0
+                for rec in self._records:
+                    drop = excess.get(rec.task_id, 0)
+                    if drop > 0:
+                        excess[rec.task_id] = drop - 1
+                        removed += 1
+                    else:
+                        kept.append(rec)
+                self._records = kept
+                self._evicted_count += removed
+            return
+
         if len(self._records) < self.config.capacity:
             self._records.append(record)
             return
@@ -208,6 +250,7 @@ class EpisodicMemory:
             "replay_ratio": 0.0,
             "bytes_stored": self.bytes_stored(),
             "migrated_count": self._migrated_count,
+            "per_task_counts": self.per_task_counts(),
         }
 
     @classmethod
@@ -227,7 +270,7 @@ class EpisodicMemory:
 
         capacity = int(payload["capacity"])
         policy = str(payload.get("eviction_policy", "fifo"))
-        if policy not in ("fifo", "reservoir"):
+        if policy not in ("fifo", "reservoir", "per_task_fifo"):
             raise ValueError(f"Unsupported eviction_policy in memory payload: {policy!r}")
         raw_records = payload.get("records", [])
         if not isinstance(raw_records, list):

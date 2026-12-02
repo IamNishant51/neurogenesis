@@ -62,3 +62,13 @@ claims:
     status: OBSERVED
     sources: [pytorch-install]
     implementation_effect: Record Hypothesis H3b as falsified on 35-episode CPU continual GridWorld without post-hoc tuning; investigate replay target staleness and shared-trunk gradient interference before claiming SNN replay benefit.
+  - id: C-013
+    statement: In Task-IL sequential 5x5 GridWorld (EXP-0009, 5 seeds), replacing Vitter reservoir eviction with bounded equal-seen-task FIFO (per_task_fifo, 150.0/150.0/150.0 records/task, 0 extra parameters) preserved tabular_q parity (0.987 completion, 0.0024 forgetting) and trimmed mean forgetting on disjoint-head linear_rate_task_head (0.6284 -> 0.4640), but failed the <= 0.15 forgetting gate (3/5 seeds still forgot 0.718-0.832), supporting preregistered Outcome C (transition age alone falsified).
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Do not attribute linear/SNN replay forgetting solely to old exploratory transitions; require live-target stabilization (e.g., delayed target Q-network or coverage-preserving curation) in any follow-up design before tuning replay.
+  - id: C-014
+    statement: Under EXP-0009 Task-IL 35-episode budgets, per_task_fifo+task_balanced replay did not rescue snn_surrogate and increased mean forgetting relative to both no_memory and reservoir+task_balanced replay (task_head 0.3428 / 0.4664 -> 0.6932; onehot_input 0.7040 / 0.6752 -> 0.9952), falsifying H3c.
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Record H3c as rejected without post-hoc hyperparameter tuning; do not ship per_task_fifo as a default SNN replay mechanism while un-stabilized live TD targets and shared fc_in trunk drift remain unresolved.

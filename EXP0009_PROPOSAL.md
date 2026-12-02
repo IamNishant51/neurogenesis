@@ -1,6 +1,6 @@
-# NeuroGenesis EXP-0009 Proposal (`PROPOSED — PENDING OWNER APPROVAL`)
+# NeuroGenesis EXP-0009 Proposal (`APPROVED FOR EXP-0009 IMPLEMENTATION`)
 
-> **Status (`PROPOSED`):** **EXP-0008** is complete (`status: complete`) and merged into `main`. This document proposes **EXP-0009** (Phase 2 Task-IL per-task replay curation) and **does not implement code, run experiments, modify M0–M8 scope, or touch external Allen data**. Implementation requires explicit owner approval of [experiments/cards/EXP-0009-phase2-per-task-replay-curation.yaml](experiments/cards/EXP-0009-phase2-per-task-replay-curation.yaml).
+> **Status (`APPROVED`):** **EXP-0008** is complete (`status: complete`) and merged into `main`. Owner approval (`IamNishant51`, `2026-12-02`) is granted for **EXP-0009** implementation (`P2-05`–`P2-07`) via [experiments/cards/EXP-0009-phase2-per-task-replay-curation.yaml](experiments/cards/EXP-0009-phase2-per-task-replay-curation.yaml); does not modify M0–M8 scope or touch external Allen data.
 
 ---
 

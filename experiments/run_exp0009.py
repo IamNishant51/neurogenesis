@@ -1,0 +1,642 @@
+"""Run preregistered Phase 2 Task-IL per-task FIFO replay curation experiment (EXP-0009)."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import statistics
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import torch
+import yaml
+
+from neurogenesis.config import (
+    LearnerConfig,
+    MemoryConfig,
+    SNNConfig,
+    TaskContextConfig,
+)
+from neurogenesis.experiments import default_continual_tasks, run_continual_sequence
+
+GROUP_CHOICES: tuple[str, ...] = ("fast", "snn_onehot", "snn_task_head", "repeatability", "all")
+REPEATABILITY_TARGETS: tuple[str, ...] = (
+    "snn_surrogate_onehot_replay_per_task_fifo_balanced",
+    "snn_surrogate_task_head_replay_per_task_fifo_balanced",
+)
+
+
+def _stat_block(values: list[float]) -> dict[str, float]:
+    return {
+        "mean": round(statistics.mean(values), 6),
+        "std": round(statistics.stdev(values), 6) if len(values) > 1 else 0.0,
+        "min": round(min(values), 6),
+        "max": round(max(values), 6),
+    }
+
+
+def _replay_variants(
+    prefix: str,
+    base_kwargs: dict[str, Any],
+    *,
+    mode_label: str,
+    mode_value: str,
+    reservoir_mem: MemoryConfig,
+    per_task_fifo_mem: MemoryConfig,
+    include_no_memory: bool = True,
+) -> list[tuple[str, LearnerConfig]]:
+    ctx_cfg = TaskContextConfig(
+        mode=mode_value,  # type: ignore[arg-type]
+        num_tasks=3,
+    )
+    items: list[tuple[str, LearnerConfig]] = []
+    if include_no_memory:
+        items.append(
+            (
+                f"{prefix}_{mode_label}_no_memory",
+                LearnerConfig(**base_kwargs, context=ctx_cfg, memory=None),
+            )
+        )
+    items.extend(
+        [
+            (
+                f"{prefix}_{mode_label}_replay_reservoir_balanced",
+                LearnerConfig(**base_kwargs, context=ctx_cfg, memory=reservoir_mem),
+            ),
+            (
+                f"{prefix}_{mode_label}_replay_per_task_fifo_balanced",
+                LearnerConfig(**base_kwargs, context=ctx_cfg, memory=per_task_fifo_mem),
+            ),
+        ]
+    )
+    return items
+
+
+def _build_condition_groups(
+    card: dict[str, Any],
+) -> tuple[dict[str, list[tuple[str, LearnerConfig]]], dict[str, Any]]:
+    ctrl: dict[str, Any] = {}
+    for item in card["controlled_variables"]:
+        ctrl.update(item)
+
+    lrs = ctrl["learning_rates"]
+    snn_raw = ctrl["snn_topology"]
+    if isinstance(snn_raw, str):
+        snn_cfg = SNNConfig(
+            hidden_size=32, num_steps=8, tau_m_ms=20.0, dt_ms=1.0, refractory_ms=2.0
+        )
+    else:
+        snn_cfg = SNNConfig(
+            hidden_size=int(snn_raw["hidden_size"]),
+            num_steps=int(snn_raw["num_steps"]),
+            tau_m_ms=float(snn_raw["tau_m_ms"]),
+            dt_ms=float(snn_raw["dt_ms"]),
+            refractory_ms=float(snn_raw["refractory_ms"]),
+        )
+
+    capacity = int(ctrl["memory_capacity"])
+    replay_policy = str(ctrl["replay_policy"])
+    replay_steps = int(ctrl["replay_steps_when_enabled"])
+    discount = float(ctrl["discount"])
+    epsilon = float(ctrl["epsilon"])
+
+    reservoir_mem = MemoryConfig(
+        capacity=capacity,
+        eviction_policy="reservoir",
+        replay_policy=replay_policy,  # type: ignore[arg-type]
+        replay_steps=replay_steps,
+    )
+    per_task_fifo_mem = MemoryConfig(
+        capacity=capacity,
+        eviction_policy="per_task_fifo",
+        replay_policy=replay_policy,  # type: ignore[arg-type]
+        replay_steps=replay_steps,
+    )
+
+    tab_kwargs = {
+        "kind": "tabular_q",
+        "learning_rate": float(lrs["tabular_q"]),
+        "discount": discount,
+        "epsilon": epsilon,
+    }
+    lin_kwargs = {
+        "kind": "linear_rate",
+        "learning_rate": float(lrs["linear_rate"]),
+        "discount": discount,
+        "epsilon": epsilon,
+    }
+    snn_kwargs = {
+        "kind": "snn_surrogate",
+        "learning_rate": float(lrs["snn_surrogate"]),
+        "discount": discount,
+        "epsilon": epsilon,
+        "snn": snn_cfg,
+    }
+
+    groups: dict[str, list[tuple[str, LearnerConfig]]] = {
+        "fast": [
+            ("random_no_memory", LearnerConfig(kind="random")),
+            *_replay_variants(
+                "tabular_q",
+                tab_kwargs,
+                mode_label="onehot",
+                mode_value="onehot_input",
+                reservoir_mem=reservoir_mem,
+                per_task_fifo_mem=per_task_fifo_mem,
+                include_no_memory=False,
+            ),
+            *_replay_variants(
+                "linear_rate",
+                lin_kwargs,
+                mode_label="task_head",
+                mode_value="task_head",
+                reservoir_mem=reservoir_mem,
+                per_task_fifo_mem=per_task_fifo_mem,
+            ),
+            *_replay_variants(
+                "linear_rate",
+                lin_kwargs,
+                mode_label="onehot",
+                mode_value="onehot_input",
+                reservoir_mem=reservoir_mem,
+                per_task_fifo_mem=per_task_fifo_mem,
+            ),
+        ],
+        "snn_onehot": _replay_variants(
+            "snn_surrogate",
+            snn_kwargs,
+            mode_label="onehot",
+            mode_value="onehot_input",
+            reservoir_mem=reservoir_mem,
+            per_task_fifo_mem=per_task_fifo_mem,
+        ),
+        "snn_task_head": _replay_variants(
+            "snn_surrogate",
+            snn_kwargs,
+            mode_label="task_head",
+            mode_value="task_head",
+            reservoir_mem=reservoir_mem,
+            per_task_fifo_mem=per_task_fifo_mem,
+        ),
+    }
+    return groups, ctrl
+
+
+def _run_one_seed(args: tuple[str, LearnerConfig, int, int, int, str, str]) -> dict[str, Any]:
+    cond_name, learner_cfg, seed, episodes_per_phase, eval_episodes, out_str, root_str = args
+    torch.set_num_threads(1)
+    tasks = default_continual_tasks()
+    summary = run_continual_sequence(
+        learner_cfg,
+        experiment_id="EXP-0009",
+        seed=seed,
+        episodes_per_phase=episodes_per_phase,
+        eval_episodes=eval_episodes,
+        tasks=tasks,
+        output_dir=out_str,
+        run_id=f"{cond_name}-seed{seed}",
+        repo_root=Path(root_str),
+    )
+    metrics_json = json.loads(
+        (summary.artifact_dir / "continual_metrics.json").read_text(encoding="utf-8")
+    )
+    mem_stats = metrics_json["memory_stats"]
+    return {
+        "seed": seed,
+        "parameter_count": summary.parameter_count,
+        "context_mode": str(metrics_json.get("context_mode", "none")),
+        "eviction_policy": mem_stats.get("eviction_policy"),
+        "average_final_return": summary.average_final_return,
+        "average_final_completion": summary.average_final_completion,
+        "mean_forgetting": summary.mean_forgetting,
+        "mean_zero_shot_transfer": float(metrics_json["mean_zero_shot_transfer"]),
+        "mean_transfer_vs_scratch": summary.mean_transfer_vs_scratch,
+        "per_task_final_return": metrics_json["per_task_final_return"],
+        "per_task_forgetting": metrics_json["per_task_forgetting"],
+        "per_task_memory_counts": mem_stats.get("per_task_counts", {}),
+        "memory_count": summary.memory_count,
+        "memory_evicted_count": int(mem_stats["evicted_count"]),
+        "memory_bytes_stored": summary.memory_bytes_stored,
+        "replay_steps": summary.replay_steps,
+        "total_env_steps": summary.total_env_steps,
+        "wall_clock_sec": summary.wall_clock_sec,
+        "return_matrix": [list(r) for r in summary.return_matrix],
+        "completion_matrix": [list(r) for r in summary.completion_matrix],
+        "scratch_returns": list(summary.scratch_returns),
+        "transition_digest": summary.transition_digest,
+    }
+
+
+def _aggregate_seed_rows(seed_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    task_ids = sorted({k for row in seed_rows for k in row["per_task_memory_counts"]})
+    per_task_mem_means = {
+        tid: round(
+            statistics.mean(float(row["per_task_memory_counts"].get(tid, 0)) for row in seed_rows),
+            3,
+        )
+        for tid in task_ids
+    }
+    return {
+        "context_mode": seed_rows[0]["context_mode"],
+        "eviction_policy": seed_rows[0]["eviction_policy"],
+        "parameter_count": _stat_block([float(r["parameter_count"]) for r in seed_rows]),
+        "average_final_return": _stat_block([r["average_final_return"] for r in seed_rows]),
+        "average_final_completion": _stat_block([r["average_final_completion"] for r in seed_rows]),
+        "mean_forgetting": _stat_block([r["mean_forgetting"] for r in seed_rows]),
+        "mean_zero_shot_transfer": _stat_block([r["mean_zero_shot_transfer"] for r in seed_rows]),
+        "mean_transfer_vs_scratch": _stat_block([r["mean_transfer_vs_scratch"] for r in seed_rows]),
+        "memory_count": _stat_block([float(r["memory_count"]) for r in seed_rows]),
+        "memory_evicted_count": _stat_block([float(r["memory_evicted_count"]) for r in seed_rows]),
+        "per_task_memory_counts_mean": per_task_mem_means,
+        "memory_bytes_stored": _stat_block([float(r["memory_bytes_stored"]) for r in seed_rows]),
+        "replay_steps": _stat_block([float(r["replay_steps"]) for r in seed_rows]),
+        "total_env_steps": _stat_block([float(r["total_env_steps"]) for r in seed_rows]),
+        "wall_clock_sec": _stat_block([float(r["wall_clock_sec"]) for r in seed_rows]),
+    }
+
+
+def _compute_paired_deltas(per_condition_seeds: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+    pairs = (
+        (
+            "linear_rate_task_head_fifo_vs_reservoir",
+            "linear_rate_task_head_replay_per_task_fifo_balanced",
+            "linear_rate_task_head_replay_reservoir_balanced",
+        ),
+        (
+            "linear_rate_task_head_fifo_vs_no_memory",
+            "linear_rate_task_head_replay_per_task_fifo_balanced",
+            "linear_rate_task_head_no_memory",
+        ),
+        (
+            "linear_rate_onehot_fifo_vs_reservoir",
+            "linear_rate_onehot_replay_per_task_fifo_balanced",
+            "linear_rate_onehot_replay_reservoir_balanced",
+        ),
+        (
+            "snn_surrogate_task_head_fifo_vs_reservoir",
+            "snn_surrogate_task_head_replay_per_task_fifo_balanced",
+            "snn_surrogate_task_head_replay_reservoir_balanced",
+        ),
+        (
+            "snn_surrogate_task_head_fifo_vs_no_memory",
+            "snn_surrogate_task_head_replay_per_task_fifo_balanced",
+            "snn_surrogate_task_head_no_memory",
+        ),
+        (
+            "snn_surrogate_onehot_fifo_vs_reservoir",
+            "snn_surrogate_onehot_replay_per_task_fifo_balanced",
+            "snn_surrogate_onehot_replay_reservoir_balanced",
+        ),
+        (
+            "snn_surrogate_onehot_fifo_vs_no_memory",
+            "snn_surrogate_onehot_replay_per_task_fifo_balanced",
+            "snn_surrogate_onehot_no_memory",
+        ),
+    )
+    deltas: dict[str, Any] = {}
+    for label, cond_a, cond_b in pairs:
+        if cond_a not in per_condition_seeds or cond_b not in per_condition_seeds:
+            continue
+        by_seed_a = {int(r["seed"]): r for r in per_condition_seeds[cond_a]}
+        by_seed_b = {int(r["seed"]): r for r in per_condition_seeds[cond_b]}
+        shared = sorted(set(by_seed_a) & set(by_seed_b))
+        ret_diffs = [
+            float(by_seed_a[s]["average_final_return"])
+            - float(by_seed_b[s]["average_final_return"])
+            for s in shared
+        ]
+        comp_diffs = [
+            float(by_seed_a[s]["average_final_completion"])
+            - float(by_seed_b[s]["average_final_completion"])
+            for s in shared
+        ]
+        forget_diffs = [
+            float(by_seed_b[s]["mean_forgetting"]) - float(by_seed_a[s]["mean_forgetting"])
+            for s in shared
+        ]
+        deltas[label] = {
+            "return_gain_a_minus_b": _stat_block(ret_diffs),
+            "completion_gain_a_minus_b": _stat_block(comp_diffs),
+            "forgetting_reduction_b_minus_a": _stat_block(forget_diffs),
+        }
+    return deltas
+
+
+def _evaluate_preregistered_criteria(
+    aggregates: dict[str, dict[str, Any]],
+    repeatability: dict[str, Any],
+    expected_conditions: list[str],
+) -> dict[str, Any]:
+    missing_conds = [c for c in expected_conditions if c not in aggregates]
+    missing_reps = [r for r in REPEATABILITY_TARGETS if r not in repeatability]
+    if missing_conds or missing_reps:
+        return {
+            "complete": False,
+            "missing_conditions": missing_conds,
+            "missing_repeatability": missing_reps,
+        }
+
+    lin_th_fifo = aggregates["linear_rate_task_head_replay_per_task_fifo_balanced"]
+    lin_th_forget = float(lin_th_fifo["mean_forgetting"]["mean"])
+    lin_th_comp = float(lin_th_fifo["average_final_completion"]["mean"])
+    trunk_free_pass = lin_th_forget <= 0.15 and lin_th_comp >= 0.55
+
+    tab_fifo = aggregates["tabular_q_onehot_replay_per_task_fifo_balanced"]
+    tab_pass = (
+        float(tab_fifo["average_final_completion"]["mean"]) >= 0.75
+        and float(tab_fifo["mean_forgetting"]["mean"]) <= 0.05
+    )
+
+    snn_checks: dict[str, dict[str, Any]] = {}
+    any_snn_pass = False
+    for mode_label in ("onehot", "task_head"):
+        fifo_agg = aggregates[f"snn_surrogate_{mode_label}_replay_per_task_fifo_balanced"]
+        nomem_agg = aggregates[f"snn_surrogate_{mode_label}_no_memory"]
+        res_agg = aggregates[f"snn_surrogate_{mode_label}_replay_reservoir_balanced"]
+        comp = float(fifo_agg["average_final_completion"]["mean"])
+        ret = float(fifo_agg["average_final_return"]["mean"])
+        forget_fifo = float(fifo_agg["mean_forgetting"]["mean"])
+        red_vs_nomem = round(float(nomem_agg["mean_forgetting"]["mean"]) - forget_fifo, 6)
+        red_vs_res = round(float(res_agg["mean_forgetting"]["mean"]) - forget_fifo, 6)
+        passed = comp >= 0.70 and ret > 0.0 and red_vs_nomem >= 0.25 and red_vs_res >= 0.25
+        any_snn_pass = any_snn_pass or passed
+        snn_checks[mode_label] = {
+            "average_final_completion": comp,
+            "average_final_return": ret,
+            "mean_forgetting": forget_fifo,
+            "forgetting_reduction_vs_own_no_memory": red_vs_nomem,
+            "forgetting_reduction_vs_reservoir": red_vs_res,
+            "meets_h3c_success_gate": passed,
+        }
+
+    repeat_pass = all(bool(entry["identical"]) for entry in repeatability.values())
+    overall_h3c_supported = tab_pass and any_snn_pass and repeat_pass
+
+    snn_th = snn_checks["task_head"]
+    outcome_b_trunk_drift = (
+        trunk_free_pass
+        and not overall_h3c_supported
+        and (snn_th["average_final_completion"] < 0.70 or snn_th["mean_forgetting"] >= 0.25)
+    )
+    outcome_c_age_falsified = not trunk_free_pass and lin_th_forget > 0.15
+
+    if overall_h3c_supported:
+        verdict = "H3c_supported"
+    elif outcome_b_trunk_drift:
+        verdict = "Outcome_B_trunk_drift_isolated"
+    elif outcome_c_age_falsified:
+        verdict = "Outcome_C_transition_age_falsified"
+    else:
+        verdict = "Negative_or_inconclusive"
+
+    return {
+        "complete": True,
+        "verdict": verdict,
+        "trunk_free_replay_gate": trunk_free_pass,
+        "linear_rate_task_head_per_task_fifo": {
+            "average_final_completion": lin_th_comp,
+            "mean_forgetting": lin_th_forget,
+        },
+        "tabular_q_parity_gate": tab_pass,
+        "snn_surrogate_h3c_checks": snn_checks,
+        "repeatability_identical": repeat_pass,
+        "overall_h3c_supported": overall_h3c_supported,
+        "outcome_b_trunk_drift_isolated": outcome_b_trunk_drift,
+        "outcome_c_transition_age_falsified": outcome_c_age_falsified,
+    }
+
+
+def _write_summary_outputs(
+    exp_dir: Path,
+    report: dict[str, Any],
+    ordered_conditions: list[str],
+) -> tuple[Path, Path]:
+    exp_dir.mkdir(parents=True, exist_ok=True)
+    summary_path = exp_dir / "comparison_summary.json"
+    summary_path.write_text(
+        json.dumps(report, indent=2, sort_keys=False) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    csv_path = exp_dir / "comparison_summary.csv"
+    aggregates = report["aggregates"]
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(
+            [
+                "condition",
+                "context_mode",
+                "eviction_policy",
+                "parameter_count_mean",
+                "final_return_mean",
+                "final_return_std",
+                "final_completion_mean",
+                "final_completion_std",
+                "mean_forgetting_mean",
+                "mean_forgetting_std",
+                "transfer_vs_scratch_mean",
+                "transfer_vs_scratch_std",
+                "memory_count_mean",
+                "evicted_count_mean",
+                "bytes_stored_mean",
+                "replay_steps_mean",
+                "env_steps_mean",
+                "wall_clock_sec_mean",
+            ]
+        )
+        for cond_name in ordered_conditions:
+            if cond_name not in aggregates:
+                continue
+            agg = aggregates[cond_name]
+            writer.writerow(
+                [
+                    cond_name,
+                    agg["context_mode"],
+                    agg["eviction_policy"] or "none",
+                    agg["parameter_count"]["mean"],
+                    agg["average_final_return"]["mean"],
+                    agg["average_final_return"]["std"],
+                    agg["average_final_completion"]["mean"],
+                    agg["average_final_completion"]["std"],
+                    agg["mean_forgetting"]["mean"],
+                    agg["mean_forgetting"]["std"],
+                    agg["mean_transfer_vs_scratch"]["mean"],
+                    agg["mean_transfer_vs_scratch"]["std"],
+                    agg["memory_count"]["mean"],
+                    agg["memory_evicted_count"]["mean"],
+                    agg["memory_bytes_stored"]["mean"],
+                    agg["replay_steps"]["mean"],
+                    agg["total_env_steps"]["mean"],
+                    agg["wall_clock_sec"]["mean"],
+                ]
+            )
+    return summary_path, csv_path
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Run EXP-0009 Phase 2 Task-IL per-task FIFO suite."
+    )
+    parser.add_argument(
+        "--group",
+        choices=GROUP_CHOICES,
+        default="all",
+        help="Subset of EXP-0009 to run and merge incrementally into artifacts/EXP-0009/.",
+    )
+    args = parser.parse_args(argv)
+
+    torch.set_num_threads(1)
+    repo_root = Path(__file__).resolve().parents[1]
+    card_path = (
+        repo_root / "experiments" / "cards" / "EXP-0009-phase2-per-task-replay-curation.yaml"
+    )
+    card = yaml.safe_load(card_path.read_text(encoding="utf-8"))
+    if card.get("status") not in ("approved", "complete"):
+        raise RuntimeError(
+            f"EXP-0009 card status must be 'approved' or 'complete', got {card.get('status')!r}."
+        )
+
+    groups, ctrl = _build_condition_groups(card)
+    seeds: list[int] = [int(s) for s in card["seeds"]]
+    episodes_per_phase = int(ctrl["episodes_per_phase"])
+    eval_episodes = int(ctrl["eval_episodes_per_task"])
+    tasks = default_continual_tasks()
+
+    all_conditions = [cond for g in ("fast", "snn_task_head", "snn_onehot") for cond in groups[g]]
+    ordered_names = [name for name, _ in all_conditions]
+    cond_map = dict(all_conditions)
+
+    output_dir = repo_root / "artifacts"
+    exp_dir = output_dir / "EXP-0009"
+    summary_path = exp_dir / "comparison_summary.json"
+    existing: dict[str, Any] = (
+        json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.is_file() else {}
+    )
+    per_condition_seeds: dict[str, list[dict[str, Any]]] = dict(
+        existing.get("per_condition_seeds", {})
+    )
+    aggregates: dict[str, dict[str, Any]] = dict(existing.get("aggregates", {}))
+    repeatability: dict[str, Any] = dict(existing.get("repeatability_check", {}))
+    group_wall_clock: dict[str, float] = dict(existing.get("group_wall_clock_sec", {}))
+
+    selected_groups = (
+        ("fast", "snn_task_head", "snn_onehot", "repeatability")
+        if args.group == "all"
+        else (args.group,)
+    )
+
+    for grp in selected_groups:
+        t_grp_start = time.perf_counter()
+        if grp == "repeatability":
+            for target in REPEATABILITY_TARGETS:
+                rep_a = run_continual_sequence(
+                    cond_map[target],
+                    experiment_id="EXP-0009",
+                    seed=seeds[0],
+                    episodes_per_phase=episodes_per_phase,
+                    eval_episodes=eval_episodes,
+                    tasks=tasks,
+                    output_dir=output_dir,
+                    run_id=f"{target}-repeat-a",
+                    repo_root=repo_root,
+                )
+                rep_b = run_continual_sequence(
+                    cond_map[target],
+                    experiment_id="EXP-0009",
+                    seed=seeds[0],
+                    episodes_per_phase=episodes_per_phase,
+                    eval_episodes=eval_episodes,
+                    tasks=tasks,
+                    output_dir=output_dir,
+                    run_id=f"{target}-repeat-b",
+                    repo_root=repo_root,
+                )
+                repeatability[target] = {
+                    "seed": seeds[0],
+                    "parameter_count": rep_a.parameter_count,
+                    "run_a_average_final_return": rep_a.average_final_return,
+                    "run_b_average_final_return": rep_b.average_final_return,
+                    "run_a_mean_forgetting": rep_a.mean_forgetting,
+                    "run_b_mean_forgetting": rep_b.mean_forgetting,
+                    "run_a_memory_bytes_stored": rep_a.memory_bytes_stored,
+                    "run_b_memory_bytes_stored": rep_b.memory_bytes_stored,
+                    "run_a_replay_steps": rep_a.replay_steps,
+                    "run_b_replay_steps": rep_b.replay_steps,
+                    "run_a_transition_digest": rep_a.transition_digest,
+                    "run_b_transition_digest": rep_b.transition_digest,
+                    "identical": (
+                        rep_a.transition_digest == rep_b.transition_digest
+                        and rep_a.return_matrix == rep_b.return_matrix
+                        and rep_a.mean_forgetting == rep_b.mean_forgetting
+                        and rep_a.memory_bytes_stored == rep_b.memory_bytes_stored
+                        and rep_a.replay_steps == rep_b.replay_steps
+                        and rep_a.parameter_count == rep_b.parameter_count
+                    ),
+                }
+        else:
+            with ProcessPoolExecutor(max_workers=len(seeds)) as pool:
+                for cond_name, learner_cfg in groups[grp]:
+                    job_args = [
+                        (
+                            cond_name,
+                            learner_cfg,
+                            seed,
+                            episodes_per_phase,
+                            eval_episodes,
+                            str(output_dir),
+                            str(repo_root),
+                        )
+                        for seed in seeds
+                    ]
+                    seed_rows = list(pool.map(_run_one_seed, job_args))
+                    per_condition_seeds[cond_name] = seed_rows
+                    agg = _aggregate_seed_rows(seed_rows)
+                    aggregates[cond_name] = agg
+                    print(
+                        f"[EXP-0009:{grp}] {cond_name}: "
+                        f"params={agg['parameter_count']['mean']:.0f}, "
+                        f"ret={agg['average_final_return']['mean']:.4f}, "
+                        f"comp={agg['average_final_completion']['mean']:.3f}, "
+                        f"forget={agg['mean_forgetting']['mean']:.4f}, "
+                        f"evict={agg['memory_evicted_count']['mean']:.0f}, "
+                        f"sec={agg['wall_clock_sec']['mean']:.2f}",
+                        flush=True,
+                    )
+        group_wall_clock[grp] = round(time.perf_counter() - t_grp_start, 3)
+
+    ordered_seeds = {
+        name: per_condition_seeds[name] for name in ordered_names if name in per_condition_seeds
+    }
+    ordered_aggs = {name: aggregates[name] for name in ordered_names if name in aggregates}
+    total_batch_sec = round(sum(group_wall_clock.values()), 3)
+    criteria_eval = _evaluate_preregistered_criteria(ordered_aggs, repeatability, ordered_names)
+
+    report = {
+        "experiment_id": "EXP-0009",
+        "protocol_paradigm": "Task-IL (opaque discrete task_id index conditioned)",
+        "seeds": seeds,
+        "episodes_per_phase": episodes_per_phase,
+        "eval_episodes": eval_episodes,
+        "tasks": [t.task_id for t in tasks],
+        "group_wall_clock_sec": group_wall_clock,
+        "total_batch_wall_clock_sec": total_batch_sec,
+        "preregistered_criteria_evaluation": criteria_eval,
+        "paired_deltas": _compute_paired_deltas(ordered_seeds),
+        "repeatability_check": repeatability,
+        "aggregates": ordered_aggs,
+        "per_condition_seeds": ordered_seeds,
+    }
+    written_json, written_csv = _write_summary_outputs(exp_dir, report, ordered_names)
+    print(
+        f"Merged group={args.group} into {written_json} & {written_csv} "
+        f"(total_sec={total_batch_sec}s); criteria={criteria_eval}",
+        flush=True,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
