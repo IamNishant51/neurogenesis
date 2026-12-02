@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <img alt="Research specification" src="https://img.shields.io/badge/status-research%20specification-52677d?style=flat-square" />
+  <img alt="M0-M7 complete (mixed/negative findings)" src="https://img.shields.io/badge/status-M0--M7%20complete%20(mixed%2Fnegative)-52677d?style=flat-square" />
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-385b78?style=flat-square&logo=python&logoColor=white" />
-  <img alt="PyTorch planned" src="https://img.shields.io/badge/PyTorch-planned-bb796b?style=flat-square&logo=pytorch&logoColor=white" />
+  <img alt="PyTorch implemented" src="https://img.shields.io/badge/PyTorch-implemented-6f896c?style=flat-square&logo=pytorch&logoColor=white" />
   <img alt="Apache 2.0" src="https://img.shields.io/badge/License-Apache--2.0-6f896c?style=flat-square" />
   <img alt="Research project" src="https://img.shields.io/badge/focus-continual%20learning-8d7954?style=flat-square" />
 </p>
@@ -17,7 +17,13 @@
   <img src="assets/neurogenesis-architecture.png" alt="Proposed NeuroGenesis system architecture" width="100%" />
 </p>
 
-> **Current status:** This repository contains the research specification, architecture, data-governance rules and staged implementation plan. The runnable research core has not yet been implemented. The first milestone is M0 in [TASKS.md](TASKS.md).
+> **Current status:** Milestones **M0–M7** (`T000`–`T072` in [TASKS.md](TASKS.md)) are implemented, tested, and merged into `main`. The Python/PyTorch research core (`neurogenesis`), CLI smoke runner (`neurogenesis-smoke`), and seven preregistered experiments (`EXP-0001`–`EXP-0007`) are runnable. Across those experiments, **the findings are mixed and mostly negative** (full summary in [FINAL_REPORT.md](FINAL_REPORT.md)):
+> - Simple tabular (`tabular_q`) and linear (`linear_rate`) baselines frequently beat or matched the brain-inspired spiking learners (`snn_surrogate`, `snn_rstdp`) on 5x5 GridWorlds at a fraction of the compute cost (`EXP-0001`–`EXP-0005`).
+> - Pair-based STDP (`snn_stdp`) diverged via weight-norm runaway on `5/5` seeds, and three-factor R-STDP (`snn_rstdp`) did not reliably solve sparse-reward tasks across `EXP-0002`–`EXP-0007`.
+> - Episodic replay helped in limited cases (`linear_rate` forgetting `0.8912 -> 0.5288` and completion `0.280 -> 0.480` in `EXP-0004`), hurt `tabular_q` via 6D observation aliasing across goal switches, and failed to rescue `snn_rstdp`.
+> - The bounded slow `MetaController` (`EXP-0005`) did not reliably beat the frozen incumbent, and no continual learner beat the `random_reference` completion floor (`0.587`) on held-out generated 5x5 tasks.
+> - Passive/threshold calibration of `LIFCell` against 12 Allen Cell Types *Mus musculus* `VISp` neurons (`EXP-0006`) cut rheobase MAE (`1375.83 -> 98.33 pA`) but did not improve overall sweep firing-rate MAE (`12.13 -> 12.35 Hz`), worsened `spiny` $f\text{--}I$ slope error, and missed spike-frequency adaptation (`0.0` vs up to `0.289` observed).
+> - In M7 (`EXP-0007`), both preregistered bounded candidates were `rejected` by independent held-out and budget regression gates with zero auto-promotion, leaving the frozen incumbent unchanged.
 
 ## Overview
 
@@ -99,7 +105,7 @@ The work is staged. Do not skip baseline and reproducibility work, and do not be
 | M6 | Neuroscience data pilot | One justified dataset, manifest, terms review and modality-appropriate analysis |
 | M7 | Controlled architecture evolution | Isolated candidates, regression gates and rollback |
 
-The authoritative task list is [TASKS.md](TASKS.md). Agents must work on the first unblocked task only.
+All planned milestones **M0–M7** (`T000`–`T072`) are marked complete (`[x]`) in the authoritative backlog [TASKS.md](TASKS.md) and evaluated in [FINAL_REPORT.md](FINAL_REPORT.md).
 
 ## Data and scientific resources
 
@@ -119,19 +125,23 @@ The project begins with synthetic procedural environments. Real neuroscience dat
 
 ## Getting started
 
-This repository is currently a research specification, not an installable application. Start by cloning the repository and reading its agent contract:
+The research core is runnable locally using [`uv`](https://docs.astral.sh/uv/) and Python 3.11–3.13:
 
-    git clone https://github.com/IamNishant51/neurogenesis.git
-    cd neurogenesis
+```bash
+git clone https://github.com/IamNishant51/neurogenesis.git
+cd neurogenesis
+uv sync --locked
+uv run neurogenesis-smoke
+uv run pytest
+```
 
-For AI coding agents:
+To inspect the full experimental record (`EXP-0001`–`EXP-0007`) and exact reproduction scripts, start with [FINAL_REPORT.md](FINAL_REPORT.md) and the contract documents:
 
 1. Read [AGENTS.md](AGENTS.md) completely.
 2. Read [PROJECT_CHARTER.md](PROJECT_CHARTER.md) and [SCIENTIFIC_SCOPE.md](SCIENTIFIC_SCOPE.md).
-3. Read the architecture, implementation plan and experiment protocol.
-4. Read dataset and safety rules before accessing data.
-5. Start with T000 in [TASKS.md](TASKS.md).
-6. Implement only the first unblocked task and report exact test evidence.
+3. Read [architecture/ARCHITECTURE.md](architecture/ARCHITECTURE.md), [architecture/LEARNING_RULES.md](architecture/LEARNING_RULES.md), and [experiments/EXPERIMENT_PROTOCOL.md](experiments/EXPERIMENT_PROTOCOL.md).
+4. Read [data/DATASETS.md](data/DATASETS.md) and [data/DATA_GOVERNANCE.md](data/DATA_GOVERNANCE.md) before touching external data.
+5. Inspect [TASKS.md](TASKS.md) and `experiments/reports/` for completed milestone evidence.
 
 Agent-specific entry points: [Antigravity](agents/ANTIGRAVITY.md) · [OpenCode](agents/OPENCODE.md) · [Bootstrap prompt](agents/BOOTSTRAP_PROMPT.md).
 
@@ -141,13 +151,17 @@ Agent-specific entry points: [Antigravity](agents/ANTIGRAVITY.md) · [OpenCode](
 |---|---|
 | AGENTS.md, GEMINI.md, agents/ | Mandatory instructions and agent workflows |
 | PROJECT_CHARTER.md, SCIENTIFIC_SCOPE.md | Mission, hypotheses, terminology and non-claims |
+| FINAL_REPORT.md | Close-out scientific summary across M0–M7 (`EXP-0001`–`EXP-0007`) |
+| neurogenesis/ | Runnable research package (environments, LIF/SNN/baselines, plasticity, prediction, memory, meta, curriculum, data, evolution) |
+| configs/ | Experiment YAML configuration (`configs/experiments/smoke.yaml`) |
+| tests/ | Unit, integration, scientific-invariant, and smoke test suites |
 | architecture/ | Architecture, learning rules and decision records |
 | research/ | Literature review, sources registry and claims ledger |
-| data/ | Dataset catalogue, manifests and data governance |
-| experiments/ | Baselines, protocols, metrics and reproducibility |
+| data/ | Dataset catalogue, manifests, terms review and data governance |
+| experiments/ | Baselines, protocols, metrics, preregistered cards (`cards/`), runners, and reports (`reports/`) |
 | implementation/ | Technical stack, package layout and staged plan |
 | operations/ | Security, safety and maintenance |
-| TASKS.md | Ordered implementation backlog |
+| TASKS.md | Ordered implementation backlog (`T000`–`T072` complete) |
 | assets/ | Source-controlled hand-drawn README diagrams |
 
 ## Scientific integrity
