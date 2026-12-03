@@ -1,6 +1,6 @@
-# NeuroGenesis EXP-0013 Proposal (`PROPOSED — AWAITING OWNER APPROVAL`)
+# NeuroGenesis EXP-0013 Proposal (`APPROVED FOR EXP-0013 IMPLEMENTATION`)
 
-> **Status (`PROPOSED`):** **EXP-0012** is complete (`status: complete`) on `main` (`5692f71`). This document and [experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml](experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml) (`status: proposed`, `owner_approval: "pending"`) are a **planning-only proposal** for **EXP-0013** (`P2-17`–`P2-19`). No `EXP-0013` code has been implemented or run. Does not modify M0–M7 scope or touch external Allen `VISp` data.
+> **Status (`APPROVED`):** **EXP-0012** is complete (`status: complete`) on `main` (`5692f71`). This proposal and [experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml](experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml) (`owner_approval: "approved by IamNishant51 on 2026-12-03"`) are **approved** for **EXP-0013** (`P2-17`–`P2-19`) implementation and execution on `main`. Does not modify M0–M7 scope or touch external Allen `VISp` data.
 
 ---
 
@@ -28,7 +28,7 @@
 
 ---
 
-## 3. Preregistered Card Summary (`status: proposed`, `owner_approval: "pending"`)
+## 3. Preregistered Card Summary (`status: approved`, `owner_approval: "approved by IamNishant51 on 2026-12-03"`)
 
 Full specification: [experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml](experiments/cards/EXP-0013-phase2-trunk-consolidation-and-coverage.yaml).
 
@@ -44,7 +44,7 @@ Full specification: [experiments/cards/EXP-0013-phase2-trunk-consolidation-and-c
 
 ---
 
-## 4. Small Implementation Plan (`NOT IMPLEMENTED — AWAITING OWNER APPROVAL`)
+## 4. Small Implementation Plan (`APPROVED FOR IMPLEMENTATION`)
 
 | Step | Scope | Likely Files to Change | Required Tests & Gates |
 |---|---|---|---|

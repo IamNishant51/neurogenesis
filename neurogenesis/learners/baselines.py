@@ -378,6 +378,9 @@ def build_learner(
             num_heads=num_heads,
             target_sync_steps=config.target_sync_steps if config.kind == "snn_surrogate" else 0,
             trunk_lr_scale=config.trunk_lr_scale if config.kind == "snn_surrogate" else 1.0,
+            post_phase0_trunk_lr_scale=(
+                config.post_phase0_trunk_lr_scale if config.kind == "snn_surrogate" else 1.0
+            ),
             seed=seed,
         )
     if config.kind in ("snn_stdp", "snn_rstdp"):

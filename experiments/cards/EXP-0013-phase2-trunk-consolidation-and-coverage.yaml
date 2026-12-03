@@ -1,5 +1,5 @@
 id: EXP-0013
-status: proposed
+status: complete
 question: >
   Under the EXP-0011/EXP-0012 Task-IL 3-task sequential 5x5 GridWorld protocol
   (task_a_southeast -> task_b_northeast -> task_c_center_wall, 35 train
@@ -224,4 +224,4 @@ expected_failure_modes:
   - Even after Phase-0 Task A training, lr_fc_in = 0.001 may remain too slow for Task C's distinct center-wall topology (Outcome C).
 source_ids:
   - pytorch-install
-owner_approval: "pending"
+owner_approval: "approved by IamNishant51 on 2026-12-03"

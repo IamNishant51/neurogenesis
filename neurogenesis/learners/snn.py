@@ -213,6 +213,8 @@ class SNNQLearner:
         num_heads: int = 1,
         target_sync_steps: int = 0,
         trunk_lr_scale: float = 1.0,
+        post_phase0_trunk_lr_scale: float = 1.0,
+        split_trunk_param_groups: bool | None = None,
         seed: int = 0,
     ) -> None:
         if num_heads < 1:
@@ -289,14 +291,36 @@ class SNNQLearner:
 
         if target_sync_steps > 0 and not self.trainable:
             raise ValueError("target_sync_steps > 0 is only supported for trainable surrogate SNN.")
-        if isinstance(trunk_lr_scale, bool) or not isinstance(trunk_lr_scale, (int, float)):
-            raise ValueError("trunk_lr_scale must be a finite float in (0, 1].")
-        if not math.isfinite(trunk_lr_scale) or not (0.0 < trunk_lr_scale <= 1.0):
-            raise ValueError("trunk_lr_scale must be in (0, 1].")
-        if float(trunk_lr_scale) != 1.0 and not self.trainable:
-            raise ValueError("trunk_lr_scale != 1.0 is only supported for trainable surrogate SNN.")
+        for scale_name, scale_val in (
+            ("trunk_lr_scale", trunk_lr_scale),
+            ("post_phase0_trunk_lr_scale", post_phase0_trunk_lr_scale),
+        ):
+            if isinstance(scale_val, bool) or not isinstance(scale_val, (int, float)):
+                raise ValueError(f"{scale_name} must be a finite float in (0, 1].")
+            if not math.isfinite(scale_val) or not (0.0 < scale_val <= 1.0):
+                raise ValueError(f"{scale_name} must be in (0, 1].")
+            if float(scale_val) != 1.0 and not self.trainable:
+                raise ValueError(
+                    f"{scale_name} != 1.0 is only supported for trainable surrogate SNN."
+                )
+        if float(trunk_lr_scale) != 1.0 and float(post_phase0_trunk_lr_scale) != 1.0:
+            raise ValueError(
+                "trunk_lr_scale != 1.0 and post_phase0_trunk_lr_scale != 1.0 "
+                "cannot be set simultaneously."
+            )
         self.target_sync_steps = target_sync_steps
         self.trunk_lr_scale = float(trunk_lr_scale)
+        self.post_phase0_trunk_lr_scale = float(post_phase0_trunk_lr_scale)
+        self._phase0_boundary_crossed = False
+        self._active_trunk_lr_scale = self.trunk_lr_scale
+        self.split_trunk_param_groups = bool(
+            self.trainable
+            and (
+                (self.trunk_lr_scale != 1.0 or self.post_phase0_trunk_lr_scale != 1.0)
+                if split_trunk_param_groups is None
+                else split_trunk_param_groups
+            )
+        )
         self._td_update_count = 0
         self._target_sync_count = 0
 
@@ -326,7 +350,7 @@ class SNNQLearner:
         self._optimizer: torch.optim.Adam | None
         if not self.trainable:
             self._optimizer = None
-        elif self.trunk_lr_scale == 1.0:
+        elif not self.split_trunk_param_groups:
             self._optimizer = torch.optim.Adam(self.network.parameters(), lr=learning_rate)
         else:
             self._optimizer = torch.optim.Adam(
@@ -369,6 +393,48 @@ class SNNQLearner:
         if not (0 <= task_index < self.num_heads):
             raise ValueError(f"task_index {task_index} is outside [0, {self.num_heads}).")
         self._active_task_index = task_index
+
+    def set_trunk_lr_scale(self, scale: float) -> None:
+        """Update the fc_in Adam parameter-group learning rate scale."""
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)):
+            raise ValueError("trunk_lr_scale must be a finite float in (0, 1].")
+        if not math.isfinite(scale) or not (0.0 < scale <= 1.0):
+            raise ValueError("trunk_lr_scale must be in (0, 1].")
+        scale_f = float(scale)
+        if not self.trainable or self._optimizer is None:
+            if scale_f != 1.0:
+                raise ValueError(
+                    "trunk_lr_scale != 1.0 is only supported for trainable surrogate SNN."
+                )
+            self._active_trunk_lr_scale = 1.0
+            return
+        if not self.split_trunk_param_groups or len(self._optimizer.param_groups) < 2:
+            if scale_f != 1.0:
+                raise ValueError("Cannot scale fc_in LR on single-group Adam optimizer.")
+            self._active_trunk_lr_scale = 1.0
+            return
+        self._optimizer.param_groups[0]["lr"] = self.learning_rate * scale_f
+        self._active_trunk_lr_scale = scale_f
+
+    def cross_phase0_boundary(self) -> bool:
+        """Apply post-Phase-0 trunk consolidation once at the Phase 0 -> Phase 1 boundary."""
+        if self._phase0_boundary_crossed:
+            return False
+        self._phase0_boundary_crossed = True
+        if self.trainable and self.post_phase0_trunk_lr_scale != 1.0:
+            self.set_trunk_lr_scale(self.post_phase0_trunk_lr_scale)
+            return True
+        return False
+
+    @property
+    def phase0_boundary_crossed(self) -> bool:
+        """Whether the Phase 0 -> Phase 1 consolidation boundary has been crossed."""
+        return self._phase0_boundary_crossed
+
+    @property
+    def active_trunk_lr_scale(self) -> float:
+        """Currently active fc_in trunk learning-rate multiplier."""
+        return self._active_trunk_lr_scale
 
     def act(self, observation: Observation) -> int:
         obs_t = torch.tensor(observation, dtype=torch.float32)
@@ -699,6 +765,10 @@ class SNNQLearner:
             "num_heads": self.num_heads,
             "target_sync_steps": self.target_sync_steps,
             "trunk_lr_scale": self.trunk_lr_scale,
+            "post_phase0_trunk_lr_scale": self.post_phase0_trunk_lr_scale,
+            "split_trunk_param_groups": self.split_trunk_param_groups,
+            "phase0_boundary_crossed": self._phase0_boundary_crossed,
+            "active_trunk_lr_scale": self._active_trunk_lr_scale,
             "td_update_count": self._td_update_count,
             "target_sync_count": self._target_sync_count,
             "snn_config": asdict(self.network.config),
@@ -747,6 +817,15 @@ class SNNQLearner:
         plasticity_raw = payload.get("plasticity_config")
         prediction_raw = payload.get("prediction_config")
         exploration_raw = payload.get("exploration_config")
+        trunk_lr_scale = float(payload.get("trunk_lr_scale", 1.0))
+        post_phase0_trunk_lr_scale = float(payload.get("post_phase0_trunk_lr_scale", 1.0))
+        split_trunk_param_groups = bool(
+            payload.get(
+                "split_trunk_param_groups",
+                trunk_lr_scale != 1.0 or post_phase0_trunk_lr_scale != 1.0,
+            )
+        )
+        phase0_boundary_crossed = bool(payload.get("phase0_boundary_crossed", False))
         learner = cls(
             observation_dim=int(payload["observation_dim"]),
             action_count=int(payload["action_count"]),
@@ -766,7 +845,18 @@ class SNNQLearner:
             trainable=bool(payload["trainable"]),
             num_heads=int(payload.get("num_heads", 1)),
             target_sync_steps=int(payload.get("target_sync_steps", 0)),
-            trunk_lr_scale=float(payload.get("trunk_lr_scale", 1.0)),
+            trunk_lr_scale=trunk_lr_scale,
+            post_phase0_trunk_lr_scale=post_phase0_trunk_lr_scale,
+            split_trunk_param_groups=split_trunk_param_groups,
+        )
+        learner._phase0_boundary_crossed = phase0_boundary_crossed
+        default_active_scale = (
+            post_phase0_trunk_lr_scale
+            if phase0_boundary_crossed and post_phase0_trunk_lr_scale != 1.0
+            else trunk_lr_scale
+        )
+        learner._active_trunk_lr_scale = float(
+            payload.get("active_trunk_lr_scale", default_active_scale)
         )
         if payload.get("exploration_state") is not None:
             learner._exploration.load_state_dict(payload["exploration_state"])

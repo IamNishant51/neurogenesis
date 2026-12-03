@@ -469,6 +469,8 @@ def run_continual_sequence(
         ]
         return_matrix.append([r for r, _ in phase_eval])
         completion_matrix.append([c for _, c in phase_eval])
+        if phase_idx == 0 and isinstance(learner, SNNQLearner):
+            learner.cross_phase0_boundary()
 
     wall_clock_sec = round(time.perf_counter() - t0, 6)
 

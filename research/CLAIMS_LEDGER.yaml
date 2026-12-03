@@ -97,3 +97,13 @@ claims:
     status: OBSERVED
     sources: [pytorch-install]
     implementation_effect: Keep MemoryConfig.replay_interval=1 and LearnerConfig.trunk_lr_scale=1.0 as codebase defaults; record H3f as rejected under step-0 slow trunk LR and investigate post-Phase-0 fc_in Fisher/EWC anchoring or consolidation plus reservoir state-coverage interaction on a new preregistered card.
+  - id: C-020
+    statement: In Task-IL sequential 5x5 GridWorld (EXP-0013, 5 seeds), deferring shared fc_in Adam LR scaling until the Phase 0 -> Phase 1 boundary via LearnerConfig.post_phase0_trunk_lr_scale=0.1 (0.01 in Phase 0, 0.001 in Phases 1-2, readout heads=0.01, 0 added params) passed snn_h3g_phase0_gate on un-replayed no_memory_postp0_trunk0_1 (R_{1,0}=+0.4632 matching trunk1_0, +0.5704 above step0_trunk0_1 -0.1072; final +0.0504 return, 0.587 completion, -0.0916 forgetting vs -0.2483 / 0.413 / 0.3428 for trunk1_0), while tabular_q (1.000 comp, 0.0000 forget) and linear_rate_task_head interval=10 controls (per_task_fifo 0.600 comp / 0.0044 forget; reservoir 0.587 comp / -0.0016 forget) also passed.
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Keep Phase-0 fc_in LR at 1.0x when avoiding un-replayed Task A under-plasticity, while noting that no_memory_postp0_trunk0_1 still failed Task C (0/5, -0.9528).
+  - id: C-021
+    statement: Under EXP-0013 Task-IL 35-episode budgets with replay_interval=10 and live_td, post_phase0_trunk_lr_scale=0.1 failed snn_h3g_success_gate on both coverage arms and triggered preregistered Outcome_C_late_task_under_plasticity: per_task_fifo+postp0_trunk0_1 dropped to 0.520 completion (< 0.587 trunk1_0), -0.0683 return, 0.0764 forgetting, and -0.9536 Task C return (-0.2944 drop vs trunk1_0 -0.6592); reservoir+postp0_trunk0_1 dropped to 0.453 completion (< 0.573 trunk1_0 and << 0.787 step0_trunk0_1), -0.1997 return, 0.4392 forgetting, and +0.4848 Phase-2 Task B return (-0.2600 drop vs trunk1_0 +0.7448; 0/5 Task C).
+    status: OBSERVED
+    sources: [pytorch-install]
+    implementation_effect: Keep MemoryConfig.replay_interval=1, LearnerConfig.trunk_lr_scale=1.0, and LearnerConfig.post_phase0_trunk_lr_scale=1.0 as defaults; record H3g as rejected and test selective parameter-importance anchoring (e.g. diagonal Fisher/EWC on fc_in) rather than uniform post-Phase-0 LR decay in any follow-up card.

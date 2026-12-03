@@ -340,6 +340,7 @@ class LearnerConfig:
     context: TaskContextConfig | None = None
     target_sync_steps: int = 0
     trunk_lr_scale: float = 1.0
+    post_phase0_trunk_lr_scale: float = 1.0
 
     def __post_init__(self) -> None:
         if self.kind not in (
@@ -367,14 +368,21 @@ class LearnerConfig:
                 "target_sync_steps > 0 is only supported for TD learners "
                 "('linear_rate', 'snn_surrogate')."
             )
-        if isinstance(self.trunk_lr_scale, bool) or not isinstance(
-            self.trunk_lr_scale, (int, float)
+        for scale_name, scale_val in (
+            ("trunk_lr_scale", self.trunk_lr_scale),
+            ("post_phase0_trunk_lr_scale", self.post_phase0_trunk_lr_scale),
         ):
-            raise ValueError("trunk_lr_scale must be a finite float in (0, 1].")
-        if not math.isfinite(self.trunk_lr_scale) or not (0.0 < self.trunk_lr_scale <= 1.0):
-            raise ValueError("trunk_lr_scale must be in (0, 1].")
-        if self.trunk_lr_scale != 1.0 and self.kind != "snn_surrogate":
-            raise ValueError("trunk_lr_scale != 1.0 is only supported for 'snn_surrogate'.")
+            if isinstance(scale_val, bool) or not isinstance(scale_val, (int, float)):
+                raise ValueError(f"{scale_name} must be a finite float in (0, 1].")
+            if not math.isfinite(scale_val) or not (0.0 < scale_val <= 1.0):
+                raise ValueError(f"{scale_name} must be in (0, 1].")
+            if scale_val != 1.0 and self.kind != "snn_surrogate":
+                raise ValueError(f"{scale_name} != 1.0 is only supported for 'snn_surrogate'.")
+        if self.trunk_lr_scale != 1.0 and self.post_phase0_trunk_lr_scale != 1.0:
+            raise ValueError(
+                "trunk_lr_scale != 1.0 and post_phase0_trunk_lr_scale != 1.0 "
+                "cannot be set simultaneously."
+            )
         if (
             self.kind == "snn_fixed"
             and self.plasticity is not None
@@ -453,6 +461,8 @@ class ExperimentConfig:
             data["learner"].pop("target_sync_steps", None)
         if self.learner.trunk_lr_scale == 1.0:
             data["learner"].pop("trunk_lr_scale", None)
+        if self.learner.post_phase0_trunk_lr_scale == 1.0:
+            data["learner"].pop("post_phase0_trunk_lr_scale", None)
         if self.learner.memory is not None and self.learner.memory.replay_interval == 1:
             data["learner"]["memory"].pop("replay_interval", None)
         return data
