@@ -4,7 +4,7 @@
   "description": "Research-first, brain-inspired continual-learning system exploring predictive learning, plasticity, memory, curiosity and controlled meta-adaptation.",
   "visibility_recommendation": "private",
   "generated_at": "2026-12-03",
-  "document_count": 173,
+  "document_count": 174,
   "files": [
     ".github/workflows/ci.yml",
     ".gitignore",
@@ -21,6 +21,7 @@
     "GLOSSARY.md",
     "LICENSE",
     "LICENSE_POLICY.md",
+    "PHASE2_FINAL_REPORT.md",
     "PHASE2_PROPOSAL.md",
     "PROJECT_CHARTER.md",
     "PUBLISH_TO_GITHUB.md",

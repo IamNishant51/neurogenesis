@@ -17,13 +17,14 @@
   <img src="assets/neurogenesis-architecture.png" alt="Proposed NeuroGenesis system architecture" width="100%" />
 </p>
 
-> **Current status:** Milestones **M0–M7** (`T000`–`T072` in [TASKS.md](TASKS.md)) are implemented, tested, and merged into `main`. The Python/PyTorch research core (`neurogenesis`), CLI smoke runner (`neurogenesis-smoke`), and seven preregistered experiments (`EXP-0001`–`EXP-0007`) are runnable. Across those experiments, **the findings are mixed and mostly negative** (full summary in [FINAL_REPORT.md](FINAL_REPORT.md)):
+> **Current status:** Milestones **M0–M7** (`T000`–`T072` in [TASKS.md](TASKS.md)) and Phase 2 Task-IL continual-learning experiments (**EXP-0008**–**EXP-0013**, summarized in [PHASE2_FINAL_REPORT.md](PHASE2_FINAL_REPORT.md)) are complete on `main`. The Python/PyTorch research core (`neurogenesis`), CLI smoke runner (`neurogenesis-smoke`), and thirteen preregistered experiments (`EXP-0001`–`EXP-0013`) are runnable. Across Phase 1 (`EXP-0001`–`EXP-0007`, [FINAL_REPORT.md](FINAL_REPORT.md)) and Phase 2 (`EXP-0008`–`EXP-0013`, [PHASE2_FINAL_REPORT.md](PHASE2_FINAL_REPORT.md)), **the findings are mixed and mostly negative**:
 > - Simple tabular (`tabular_q`) and linear (`linear_rate`) baselines frequently beat or matched the brain-inspired spiking learners (`snn_surrogate`, `snn_rstdp`) on 5x5 GridWorlds at a fraction of the compute cost (`EXP-0001`–`EXP-0005`).
 > - Pair-based STDP (`snn_stdp`) diverged via weight-norm runaway on `5/5` seeds, and three-factor R-STDP (`snn_rstdp`) did not reliably solve sparse-reward tasks across `EXP-0002`–`EXP-0007`.
 > - Episodic replay helped in limited cases (`linear_rate` forgetting `0.8912 -> 0.5288` and completion `0.280 -> 0.480` in `EXP-0004`), hurt `tabular_q` via 6D observation aliasing across goal switches, and failed to rescue `snn_rstdp`.
 > - The bounded slow `MetaController` (`EXP-0005`) did not reliably beat the frozen incumbent, and no continual learner beat the `random_reference` completion floor (`0.587`) on held-out generated 5x5 tasks.
 > - Passive/threshold calibration of `LIFCell` against 12 Allen Cell Types *Mus musculus* `VISp` neurons (`EXP-0006`) cut rheobase MAE (`1375.83 -> 98.33 pA`) but did not improve overall sweep firing-rate MAE (`12.13 -> 12.35 Hz`), worsened `spiny` $f\text{--}I$ slope error, and missed spike-frequency adaptation (`0.0` vs up to `0.289` observed).
 > - In M7 (`EXP-0007`), both preregistered bounded candidates were `rejected` by independent held-out and budget regression gates with zero auto-promotion, leaving the frozen incumbent unchanged.
+> - In **Phase 2 (`EXP-0008`–`EXP-0013`)**, Task-IL `onehot_input` context resolved `tabular_q` aliasing (`1.000` completion, `0.0000` forgetting in `EXP-0008`) and `replay_interval = 10` eliminated trunk-free `linear_rate_task_head` replay forgetting (`0.0044` / `-0.0016` in `EXP-0011`), **but the preregistered SNN gate (`completion >= 0.70`, `forgetting <= 0.15`, `return > 0`) did not pass (`H3b`–`H3g` rejected)**; defaults (`replay_interval = 1`, `trunk_lr_scale = 1.0`, `post_phase0_trunk_lr_scale = 1.0`) remain unchanged.
 
 ## Overview
 
@@ -135,7 +136,7 @@ uv run neurogenesis-smoke
 uv run pytest
 ```
 
-To inspect the full experimental record (`EXP-0001`–`EXP-0007`) and exact reproduction scripts, start with [FINAL_REPORT.md](FINAL_REPORT.md) and the contract documents:
+To inspect the full experimental record (`EXP-0001`–`EXP-0013`) and exact reproduction scripts, start with [FINAL_REPORT.md](FINAL_REPORT.md), [PHASE2_FINAL_REPORT.md](PHASE2_FINAL_REPORT.md), and the contract documents:
 
 1. Read [AGENTS.md](AGENTS.md) completely.
 2. Read [PROJECT_CHARTER.md](PROJECT_CHARTER.md) and [SCIENTIFIC_SCOPE.md](SCIENTIFIC_SCOPE.md).
@@ -152,6 +153,7 @@ Agent-specific entry points: [Antigravity](agents/ANTIGRAVITY.md) · [OpenCode](
 | AGENTS.md, GEMINI.md, agents/ | Mandatory instructions and agent workflows |
 | PROJECT_CHARTER.md, SCIENTIFIC_SCOPE.md | Mission, hypotheses, terminology and non-claims |
 | FINAL_REPORT.md | Close-out scientific summary across M0–M7 (`EXP-0001`–`EXP-0007`) |
+| PHASE2_FINAL_REPORT.md | Close-out scientific summary across Phase 2 (`EXP-0008`–`EXP-0013`) |
 | neurogenesis/ | Runnable research package (environments, LIF/SNN/baselines, plasticity, prediction, memory, meta, curriculum, data, evolution) |
 | configs/ | Experiment YAML configuration (`configs/experiments/smoke.yaml`) |
 | tests/ | Unit, integration, scientific-invariant, and smoke test suites |
